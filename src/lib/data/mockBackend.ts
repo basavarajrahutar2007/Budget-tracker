@@ -1,4 +1,4 @@
-import { APP_CONFIG, CURRENCIES, DEMO_CREDENTIALS, isValidCategoryForType } from '../../config/app';
+import { APP_CONFIG, CURRENCIES, isValidCategoryForType } from '../../config/app';
 import type {
   AdminUsageOverview,
   AdminVisitor,
@@ -14,19 +14,25 @@ import type {
 import { describeDevice } from '../device';
 import { maskEmail, parseISODate, toISODate } from '../format';
 import { AppError } from './errors';
-import { buildMockTransactions, buildMockUsageSeed } from './mockSeed';
 
 /* ─────────────────────────────────────────────────────────────
-   Mock backend — runs the whole app in the browser using
-   localStorage. It implements the exact same BudgetBackend
-   contract as the Supabase adapter, so swapping is a one-file
-   environment change. NOT for production use.
+   Local backend — runs the whole app in the browser using
+   localStorage when Supabase env vars are not configured. It
+   implements the exact same BudgetBackend contract as the
+   Supabase adapter, so swapping is a one-file environment
+   change. Local accounts stay on this device only.
    ───────────────────────────────────────────────────────────── */
 
 const DB_KEY = 'paisa.mock.db.v1';
 const SESSION_KEY = 'paisa.mock.session.v1';
 const DB_VERSION = 1;
-const DEMO_USER_ID = 'demo-user-0001';
+
+// Identifiers from the old seeded demo build. They are used only to purge
+// that demo content from browsers that ran an earlier version.
+const LEGACY_DEMO_USER_ID = 'demo-user-0001';
+const LEGACY_DEMO_EMAIL = 'demo@paisa.app';
+const LEGACY_SEED_VISITOR_PREFIX = 'b1a2c3d4-0000-4000-8000-';
+const LEGACY_SEED_USER_PREFIX = 'seed-user-';
 
 interface MockUser {
   id: string;
@@ -101,9 +107,9 @@ let storageHealthy = false;
 
 function persist(db: MockDb): void {
   try {
-    // If the user cleared site data while the app was open (the usual way to
-    // reset the demo), don't let an in-flight heartbeat resurrect the stale
-    // in-memory copy. Drop the cache so the next read re-seeds a fresh demo.
+    // If the user cleared site data while the app was open, don't let an
+    // in-flight heartbeat resurrect the stale in-memory copy. Drop the cache
+    // so the next read starts from a clean, empty database.
     if (storageHealthy && localStorage.getItem(DB_KEY) === null) {
       cachedDb = null;
       storageHealthy = false;
@@ -112,8 +118,74 @@ function persist(db: MockDb): void {
     localStorage.setItem(DB_KEY, JSON.stringify(db));
     storageHealthy = true;
   } catch (error) {
-    console.warn('[paisa] Could not persist demo data to localStorage.', error);
+    console.warn('[paisa] Could not persist local data to localStorage.', error);
   }
+}
+
+/**
+ * Remove seeded demo content written by earlier builds (demo account, sample
+ * transactions, sample admin visitors). Real local accounts, their
+ * transactions and their real visit history are preserved.
+ */
+function stripLegacyDemoData(db: MockDb): boolean {
+  let changed = false;
+
+  const demoIds = new Set(
+    db.users
+      .filter(
+        (user) =>
+          user.id === LEGACY_DEMO_USER_ID ||
+          user.email.toLowerCase() === LEGACY_DEMO_EMAIL,
+      )
+      .map((user) => user.id),
+  );
+  if (demoIds.size > 0) {
+    db.users = db.users.filter((user) => !demoIds.has(user.id));
+    changed = true;
+  }
+
+  for (const userId of Object.keys(db.transactions)) {
+    if (demoIds.has(userId)) {
+      delete db.transactions[userId];
+      changed = true;
+    }
+  }
+
+  const nextUsage: MockUsageRecord[] = [];
+  for (const record of db.usage) {
+    const seededVisitor =
+      record.visitorId.startsWith(LEGACY_SEED_VISITOR_PREFIX) ||
+      (record.userId?.startsWith(LEGACY_SEED_USER_PREFIX) ?? false);
+    if (seededVisitor) {
+      changed = true;
+      continue;
+    }
+
+    // A genuine visit made while signed in to the old demo account stays as
+    // an anonymous guest visit, so real activity is not lost.
+    const demoIdentity =
+      record.userId === LEGACY_DEMO_USER_ID ||
+      (record.userId !== null && demoIds.has(record.userId)) ||
+      record.email?.toLowerCase() === LEGACY_DEMO_EMAIL;
+    if (demoIdentity) {
+      record.userId = null;
+      record.displayName = null;
+      record.email = null;
+      changed = true;
+    }
+    nextUsage.push(record);
+  }
+  db.usage = nextUsage;
+
+  const sessionUserId = readSessionUserId();
+  if (
+    sessionUserId &&
+    (sessionUserId === LEGACY_DEMO_USER_ID || demoIds.has(sessionUserId))
+  ) {
+    clearSessionUserId();
+  }
+
+  return changed;
 }
 
 function randomHex(byteLength: number): string {
@@ -128,7 +200,7 @@ function randomHex(byteLength: number): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** SHA-256 for localStorage credentials. Demo-only — Supabase handles real auth. */
+/** SHA-256 for local-only credentials. Supabase handles real auth in cloud mode. */
 async function hashPassword(password: string, salt: string): Promise<string> {
   const payload = `${salt}:${password}`;
   if (globalThis.crypto?.subtle) {
@@ -156,29 +228,30 @@ async function loadDb(): Promise<MockDb> {
   loadingPromise = (async () => {
     const stored = readStorage<MockDb>(DB_KEY);
     if (stored && stored.version === DB_VERSION && Array.isArray(stored.users)) {
-      cachedDb = stored;
+      const db: MockDb = {
+        version: DB_VERSION,
+        users: stored.users,
+        transactions:
+          stored.transactions && typeof stored.transactions === 'object'
+            ? stored.transactions
+            : {},
+        usage: Array.isArray(stored.usage) ? stored.usage : [],
+      };
+      const changed = stripLegacyDemoData(db);
+      cachedDb = db;
       storageHealthy = true;
-      return stored;
+      if (changed) persist(db);
+      return db;
     }
 
-    const salt = randomHex(12);
+    // No demo content: a fresh browser starts with zero accounts and zero
+    // transactions. People create their own account, and the dashboard starts
+    // as a realistic clean slate.
     const db: MockDb = {
       version: DB_VERSION,
-      users: [
-        {
-          id: DEMO_USER_ID,
-          fullName: DEMO_CREDENTIALS.fullName,
-          email: DEMO_CREDENTIALS.email,
-          salt,
-          passwordHash: await hashPassword(DEMO_CREDENTIALS.password, salt),
-          preferredCurrency: APP_CONFIG.defaultCurrency,
-          createdAt: new Date().toISOString(),
-        },
-      ],
-      transactions: {
-        [DEMO_USER_ID]: buildMockTransactions(),
-      },
-      usage: buildMockUsageSeed(),
+      users: [],
+      transactions: {},
+      usage: [],
     };
     cachedDb = db;
     persist(db);
@@ -365,7 +438,7 @@ export const mockBackend: BudgetBackend = {
       db.transactions[newUser.id] = [];
       persist(db);
 
-      // Demo mode simulates email verification instantly; Supabase mode sends a real link.
+      // Local accounts are ready immediately; Supabase mode sends a real verification link.
       writeSessionUserId(newUser.id);
       const authUser = toAuthUser(newUser);
       notifyAuthListeners(authUser);
@@ -380,13 +453,13 @@ export const mockBackend: BudgetBackend = {
     async resendVerification(email) {
       await loadDb();
       assertEmail(normalizeEmail(email));
-      // Demo accounts are always treated as verified; nothing to resend.
+      // Local accounts need no verification; nothing to resend.
     },
 
     async requestPasswordReset(email) {
       await loadDb();
       assertEmail(normalizeEmail(email));
-      // Nothing to send in demo mode — the login page explains this.
+      // Local mode has no mail server — the login page explains this.
     },
 
     async completeAuthRedirect() {

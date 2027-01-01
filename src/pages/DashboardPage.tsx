@@ -121,7 +121,7 @@ export function DashboardPage() {
                 </span>
                 <span className={`soft-badge soft-badge--mode${mode === 'supabase' ? ' is-live' : ''}`}>
                   <span className="soft-badge__dot" aria-hidden="true" />
-                  {mode === 'mock' ? 'Demo data · saved locally' : 'Live · synced to Supabase'}
+                  {mode === 'mock' ? 'Local · saved on this device' : 'Live · synced to Supabase'}
                 </span>
               </div>
             </header>

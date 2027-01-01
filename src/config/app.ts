@@ -17,16 +17,10 @@ export const APP_CONFIG = {
   defaultCurrency: 'INR' as CurrencyCode,
 } as const;
 
-export const DEMO_CREDENTIALS = {
-  email: 'demo@paisa.app',
-  password: 'demo1234',
-  fullName: 'Aarav Sharma',
-} as const;
-
 /* ─────────────────────────────────────────────────────────────
    Currencies
    `inrPerUnit` = how many INR one unit of the currency is worth.
-   These are indicative static rates so the demo works offline.
+   These are indicative static rates so the app works offline.
    Swap them for a live FX feed later — every calculation flows
    through `convertCurrency()` in src/lib/format.ts.
    ───────────────────────────────────────────────────────────── */

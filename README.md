@@ -1,7 +1,9 @@
 # Paisa — Money, made clear.
 
 A calm, privacy-first personal budget tracker for students and young professionals.
-Paisa is a fully responsive Indian-fintech dashboard built with **React 19, TypeScript, Vite 7, Recharts and Supabase** — with a seeded **mock mode** so it runs immediately, before you connect any backend.
+Paisa is a fully responsive Indian-fintech dashboard built with **React 19, TypeScript, Vite 7, Recharts and Supabase**.
+
+There is **no demo account and no seeded/fake data**. A fresh browser starts with a sign-in screen and an empty ledger; every number on the dashboard comes from transactions you add yourself.
 
 | Dashboard | Usage admin (`/admin`, no login) |
 | --- | --- |
@@ -13,7 +15,7 @@ More screenshots (login, mobile dashboard, mobile admin) are in [`docs/screensho
 
 ## What's inside
 
-- **Real auth in both modes.** Email + password sign up / sign in. In Supabase mode every account must confirm its email before entering the dashboard; in mock mode sign-ups are auto-verified so the flow works without a mail server. Password reset is wired end to end (`/login` → Forgot password → email link → `/reset-password`).
+- **Real auth.** Email + password sign up / sign in. In Supabase mode every account must confirm its email before entering the dashboard, and password reset runs end to end (`/login` → Forgot password → email link → `/reset-password`). Without Supabase keys, accounts are stored safely in this browser so the app still works.
 - **Auto-updating totals.** Total balance, total income and total expense (plus "this month" chips) recompute instantly when a transaction or the display currency changes.
 - **Charts that make sense.** Spending-by-category donut with hover tooltips + legend, and a 6-month income-vs-expenses bar chart. Both follow the selected display currency.
 - **Add Transaction modal.** Title, amount, income/expense toggle, category (Food, Travel, Bills, Shopping, Salary, Other — filtered by type), date, currency, inline validation and double-submit protection.
@@ -21,7 +23,7 @@ More screenshots (login, mobile dashboard, mobile admin) are in [`docs/screensho
 - **Multi-currency display.** INR by default plus USD, EUR, GBP, AED, SGD, AUD, CAD and JPY. Each transaction stores its own currency; totals convert using the static rates in `src/config/app.ts`. The preferred display currency is saved on the user's profile.
 - **Money pulse.** Savings rate, top category and biggest expense for the current month.
 - **Public usage admin at `/admin`.** No login by request. Shows who visited, visit count, time spent, last active and device — with masked emails (`a***@domain`) and **never** any financial data. Auto-refreshes every 30 seconds.
-- **Two backends, one contract.** Every screen talks to the `BudgetBackend` interface; swapping mock → Supabase is a two-variable change (`.env.local`). See [Mock vs Supabase](#mock-mode-vs-supabase-mode).
+- **Two backends, one contract.** Every screen talks to the `BudgetBackend` interface; switching local → Supabase is a two-variable change (`.env.local`). See [Local mode vs Supabase mode](#local-mode-vs-supabase-mode).
 
 ---
 
@@ -36,12 +38,11 @@ npm run dev
 
 Open **http://localhost:5173**.
 
-| | |
-| --- | --- |
-| One-click demo | Click **Explore the demo dashboard** on the login screen |
-| Demo credentials | `demo@paisa.app` · `demo1234` (Aarav Sharma) |
-| Create account | Works in mock mode too — verified instantly, password salted + SHA-256 hashed locally |
-| Reset the demo | Browser console: `localStorage.clear(); location.reload();` |
+1. Click **Create an account**, enter your name, email and a password (8+ characters with a letter and a number).
+2. In local mode you are signed in immediately and your dashboard starts empty: ₹0 balance, empty charts and a "No transactions yet" ledger. Add your first transaction with the **Add transaction** button.
+3. Everything is saved in this browser's `localStorage`, so a reload keeps you signed in.
+
+> **Coming from the earlier demo build?** Your own local accounts and transactions are preserved. The old sample account (`demo@paisa.app`), its seeded transactions and the sample admin visitors are removed automatically the first time the updated app loads. Only that seeded demo content is deleted.
 
 Other scripts:
 
@@ -52,26 +53,28 @@ Other scripts:
 | `npm run preview` | Serve the production build on port 4173 |
 | `npm run typecheck` | `tsc -b` only |
 
-In mock mode everything lives in this browser's `localStorage` (`paisa.mock.db.v1`, `paisa.mock.session.v1`, `paisa.visitor.v1`). That is a demo convenience, not a security boundary — connect Supabase for real accounts.
+In local mode your account lives in `localStorage` (`paisa.mock.db.v1`, `paisa.mock.session.v1`, `paisa.visitor.v1`). Clearing site data or running `localStorage.clear(); location.reload();` **deletes your local account and its transactions** — there is no server copy. Treat local mode as a single-device/offline mode, not a backup.
 
 ---
 
-## Mock mode vs Supabase mode
+## Local mode vs Supabase mode
 
-| | Mock mode | Supabase mode |
+| | Local mode | Supabase mode |
 | --- | --- | --- |
 | Selected when | `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` are absent | Both env vars are present |
-| Accounts | Local demo account + locally created accounts | Real Supabase Auth users |
-| Email verification | Auto-verified instantly | Real verification link required before login |
-| Password reset | Explains that demo mode sends no email | Sends a real recovery link |
+| Accounts | Created and kept in this browser | Real Supabase Auth users |
+| Email verification | Not needed locally; account is active immediately | Real verification link required before login |
+| Password reset | No mail server; page explains this | Sends a real recovery link |
 | Data storage | `localStorage` in this browser | Postgres with Row Level Security |
-| `/admin` data | Seeded sample visitors + your own visits | Live heartbeats from `get_admin_usage_overview()` |
+| `/admin` data | Visits recorded by this browser only | Live heartbeats from every visitor via `get_admin_usage_overview()` |
+
+Local mode is the no-setup fallback so the app runs anywhere without accounts or keys. It contains **no demo login, no prefilled transactions and no sample visitors**.
 
 **How the swap works** — nothing in the UI imports an adapter directly:
 
 ```
-src/lib/data/index.ts               decides mock vs supabase from env
-src/lib/data/mockBackend.ts         BudgetBackend on localStorage
+src/lib/data/index.ts               chooses local vs supabase from env
+src/lib/data/mockBackend.ts         local browser-storage adapter (file name kept for history)
 src/lib/data/supabaseBackend.ts     BudgetBackend on Supabase Auth + Postgres
 src/lib/data/errors.ts              shared AppError + friendly error mapping
 src/types/index.ts                  the BudgetBackend contract
@@ -84,18 +87,20 @@ Vite inlines `VITE_*` variables at build time, so restart `npm run dev` after ed
 
 ## Connect Supabase (about 10 minutes)
 
+**Yes — you need the SQL for the real cloud app.** It creates the tables, security policies and admin functions. Run it once per Supabase project; it is safely re-runnable. The file is [`supabase/migrations/20270101000000_init.sql`](supabase/migrations/20270101000000_init.sql). Local mode works without it, but it cannot sync accounts or data across devices.
+
 ### 1. Create the project
 
 1. Go to <https://supabase.com/dashboard> → **New project**. Pick a region near your users and save the database password.
 2. **Project Settings → API**: copy the **Project URL** and the **`anon` (publishable) key**. Never put a `service_role` key in frontend env vars.
 
-### 2. Run the migration
+### 2. Run the SQL migration
 
-1. **SQL Editor → New query**, paste the entire contents of [`supabase/migrations/20270101000000_init.sql`](supabase/migrations/20270101000000_init.sql), click **Run**.
+1. In Supabase open **SQL Editor → New query**, paste the entire contents of [`supabase/migrations/20270101000000_init.sql`](supabase/migrations/20270101000000_init.sql), and click **Run**.
    CLI alternative: `npx supabase link --project-ref <your-ref>` then `npx supabase db push`.
 2. The script is safely re-runnable. It creates:
    - tables `profiles`, `transactions`, `usage_sessions`;
-   - RLS policies (owner-only for profiles and transactions, zero client access to `usage_sessions`);
+   - RLS policies (owner-only for profiles and transactions, zero direct client access to `usage_sessions`);
    - triggers (`on_auth_user_created` creates a profile automatically, `profiles_set_updated_at`);
    - RPCs `record_usage_heartbeat(...)` and `get_admin_usage_overview()`;
    - and ends with `notify pgrst, 'reload schema';`.
@@ -128,7 +133,7 @@ VITE_SUPABASE_URL=https://<project-ref>.supabase.co
 VITE_SUPABASE_ANON_KEY=<anon-or-publishable-key>
 ```
 
-Restart `npm run dev`. The pill on the login page changes to **"Secure · powered by Supabase"** and the demo button disappears (the demo account only exists in mock mode).
+Restart `npm run dev`. The pill on the login page changes to **"Secure · powered by Supabase"** and the dashboard badge becomes **"Live · synced to Supabase"**.
 
 What changes in Supabase mode:
 
@@ -136,7 +141,9 @@ What changes in Supabase mode:
 - Signing in before verifying shows the error plus a **Resend verification email** action.
 - **Forgot password** sends a real recovery link that lands on `/reset-password`, lets the user set a new password, then signs them out to sign in again.
 - Transactions and profile live in Postgres, one row per user, guarded by RLS.
-- `/admin` reads real heartbeats through `get_admin_usage_overview()`; the "Demo mode" banner disappears. Signed-in visitors show their display name and masked email; guests show as `Guest · ABC123`.
+- `/admin` reads real heartbeats through `get_admin_usage_overview()`; the "On this device" banner disappears. Signed-in visitors show their display name and masked email; guests show as `Guest · ABC123`.
+
+**Your existing local account is not deleted when you add Supabase keys** — it stays in this browser's `localStorage` and reappears if you remove the env vars again. Supabase mode uses its own cloud accounts, so to use the same email in the cloud, create the account once in Supabase and re-enter your transactions there. Passwords cannot be exported from the local browser store by design.
 
 ---
 
@@ -194,6 +201,8 @@ No Vercel? `npm run build` produces a static `dist/` that can be hosted on Netli
 - Summary cards: total visitors, active today, signed-in members, guests browsing, average time per visitor, total time tracked, sessions recorded, active now.
 - Search and a Members / Guests / All filter; manual refresh plus an auto-refresh every 30 seconds.
 
+In **local mode** the banner says "On this device" and the table only contains visits recorded by this browser — no sample visitors. In **Supabase mode** it contains live data from all visitors.
+
 **How the privacy boundary is enforced (three layers)**
 
 1. **Separate table.** `usage_sessions` stores only visit metadata: a random visitor id, optional user id, timestamps, accumulated visible seconds, entry path and user-agent string. There is no column for amounts, titles, categories, notes or passwords.
@@ -250,12 +259,11 @@ The `/admin` page will then show its "Usage analytics aren't available right now
 
 | What | Where |
 | --- | --- |
-| Brand name, tagline, default currency, demo credentials | `src/config/app.ts` (`APP_CONFIG`, `DEMO_CREDENTIALS`) |
+| Brand name, tagline, default currency | `src/config/app.ts` (`APP_CONFIG`) |
 | Page title, meta description, favicon | `index.html`, `public/favicon.svg` |
 | Currencies and exchange rates | `CURRENCIES` in `src/config/app.ts` — `inrPerUnit` is how many INR one unit is worth. Static and offline-friendly; swap for a live FX feed inside `convertCurrency()` in `src/lib/format.ts`. Add new codes to `CurrencyCode` in `src/types/index.ts` and to the SQL `currency` checks. |
 | Categories and colors | `CATEGORIES` in `src/config/app.ts`. In Supabase mode also widen the `transactions` category checks (`category in (...)`) and `transactions_category_matches_type` in the database. |
 | Design tokens (colors, spacing, radii, shadows) | `src/styles/tokens.css`; page styles in `auth.css`, `dashboard.css`, `admin.css` |
-| Seeded demo transactions and visitors | `src/lib/data/mockSeed.ts` |
 
 Example: widening categories in Supabase after editing `CATEGORIES`:
 
@@ -290,14 +298,14 @@ budget-tracker/
 └─ src/
    ├─ App.tsx                     routes, guards, ActivityTracker
    ├─ main.tsx
-   ├─ config/app.ts               brand, currencies/FX, categories, demo creds
+   ├─ config/app.ts               brand, currencies/FX, categories
    ├─ types/index.ts              domain types + BudgetBackend contract
    ├─ lib/
    │  ├─ analytics.ts             totals, monthly series, category breakdown
    │  ├─ format.ts                INR formatting, convertCurrency, dates, errors
    │  ├─ device.ts                user-agent → "Chrome on Windows"
    │  ├─ visitor.ts               visitor id + per-load session id
-   │  └─ data/                    index (selector), mockBackend, mockSeed,
+   │  └─ data/                    index (selector), mockBackend (local storage),
    │                              supabaseBackend, errors
    ├─ context/                    AuthContext, ToastContext
    ├─ hooks/                      useFinance, useActivityHeartbeat
@@ -313,7 +321,7 @@ budget-tracker/
    └─ styles/                     tokens.css, auth.css, dashboard.css, admin.css
 ```
 
-Routes: `/` → redirects by auth state · `/login` (and `?mode=signup`) · `/auth/callback` · `/reset-password` · `/dashboard` (protected) · `/admin` (public) · `*` → 404.
+Routes: `/` → redirects by auth state · `/login` (and `?mode=signup` / `?mode=forgot`) · `/auth/callback` · `/reset-password` · `/dashboard` (protected) · `/admin` (public) · `*` → 404.
 
 ---
 
@@ -338,13 +346,15 @@ The `on_auth_user_created` trigger on `auth.users` copies `raw_user_meta_data.fu
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| "The database isn't ready yet…" or `/admin` shows the error state after connecting Supabase | Migration hasn't been run, or PostgREST hasn't reloaded | Run `supabase/migrations/20270101000000_init.sql` in the SQL Editor (it ends with `notify pgrst, 'reload schema'`) |
+| Login page says "Local · saved in this browser" | `VITE_SUPABASE_*` env vars are not set | Create `.env.local` from `.env.example`, add both keys, restart the dev server (and redeploy on Vercel) |
+| "The database isn't ready yet…" or `/admin` shows the error state after connecting Supabase | SQL migration hasn't been run, or PostgREST hasn't reloaded | Run `supabase/migrations/20270101000000_init.sql` in the SQL Editor (it ends with `notify pgrst, 'reload schema'`) |
 | No verification email arrives | Default SMTP rate limit, or it landed in spam | Wait ~60s, use **Resend verification email**, check spam, configure custom SMTP for production |
 | Verification link redirects to the wrong place | The current origin isn't in Supabase's Redirect URLs | Add `<origin>/auth/callback` and `<origin>/reset-password` to Auth → URL Configuration |
 | Sign in says "Email not confirmed" | Account exists but the link wasn't clicked | Click the email link, or use **Resend verification email** on the login error |
 | `/reset-password` says the link is invalid | Link expired or was already used | Request a new one from **Forgot password?**; make sure `/reset-password` is allow-listed |
 | Refreshing `/admin` or `/dashboard` gives a 404 on hosting | SPA rewrite missing | Keep `vercel.json` in the repo root (or add an equivalent fallback to `index.html`) |
-| Demo data won't reset | Old data still cached in the tab | Run `localStorage.clear(); location.reload();` in the console |
+| Local account not visible on another device/browser | Local mode stores accounts per browser | Connect Supabase (SQL + env vars) and create the account there |
+| Local account/transactions disappeared after clearing site data | `localStorage` was cleared | Local data has no server copy; restore from a backup or recreate transactions. Use Supabase for durable storage |
 | Changed `.env.local` / Vercel env vars has no effect | Vite inlines `VITE_*` at build time | Restart the dev server, or redeploy on Vercel |
 | `npm install` warns about esbuild install scripts | npm blocked postinstall scripts | `npm rebuild esbuild` (or reinstall with install scripts allowed) |
 
@@ -353,8 +363,8 @@ The `on_auth_user_created` trigger on `auth.users` copies `raw_user_meta_data.fu
 ## Security notes & limitations
 
 - **`/admin` is public by design** — it exposes usage metadata (including names and masked emails) to anyone with the URL. See [Locking down `/admin`](#locking-down-admin-optional) to restrict it.
-- **Mock mode is a demo**, not a security boundary: data and mock credentials live in the browser's `localStorage`.
-- **Static FX rates** in `src/config/app.ts` are indicative values for offline demos, not live market rates.
+- **Local mode is single-device mode**, not a sync or backup service: data and password hashes live in the browser's `localStorage`. Use Supabase for real multi-device accounts.
+- **Static FX rates** in `src/config/app.ts` are indicative values for offline use, not live market rates.
 - **Validation is mirrored in the database**: title length, positive amounts with a sane upper bound, currency allow-list, and category/type consistency are all Postgres check constraints as well as form rules.
 - **The Supabase anon key is safe to ship** — RLS is the gate. Never expose the `service_role` key or SMTP credentials in `VITE_*` variables.
 - **Heartbeat abuse**: `record_usage_heartbeat` clamps each call to 120 seconds and validates the visitor id, but there is no per-visitor rate limit; for a high-traffic production deployment consider adding one or routing heartbeats through an Edge Function.

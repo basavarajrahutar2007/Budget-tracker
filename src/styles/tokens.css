@@ -365,19 +365,6 @@ button:disabled {
   background: linear-gradient(180deg, #e06452 0%, #c14937 100%);
 }
 
-.btn-demo {
-  background: linear-gradient(135deg, #fbefd9 0%, #fff7e8 55%, #f4e7cd 100%);
-  color: #6d4713;
-  border-color: #ecd3a8;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset,
-    0 10px 22px -16px rgba(189, 119, 31, 0.6);
-}
-
-.btn-demo:hover:not(:disabled) {
-  border-color: var(--amber-500);
-  background: linear-gradient(135deg, #fbe8c8 0%, #fff5e2 55%, #f1dfbd 100%);
-}
-
 .btn-lg {
   height: 52px;
   padding: 0 22px;
@@ -1359,8 +1346,7 @@ button:disabled {
   font-size: 0.82rem !important;
 }
 
-.load-error__hint code,
-.demo-callout code {
+.load-error__hint code {
   font-family: var(--font-mono);
   font-size: 0.82em;
   background: var(--surface-tint);

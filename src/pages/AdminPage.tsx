@@ -254,8 +254,8 @@ export function AdminPage() {
           <div className="admin-banner" role="note">
             <Info size={17} strokeWidth={2.1} aria-hidden="true" />
             <p>
-              <strong>Demo mode.</strong> These are sample visitors stored locally in this
-              browser. Connect Supabase to switch this page to real, live usage.
+              <strong>On this device.</strong> These stats come only from visits recorded in
+              this browser. Connect Supabase to see live usage from every visitor.
             </p>
           </div>
         )}

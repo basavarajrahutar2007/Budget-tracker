@@ -5,7 +5,7 @@ import { createSupabaseBackend } from './supabaseBackend';
 /* ─────────────────────────────────────────────────────────────
    Backend selection
    Both env values present → Supabase (real Auth + Postgres)
-   Otherwise               → Mock (localStorage demo)
+   Otherwise               → Local (browser storage, no account server)
    Components never import either adapter directly.
    ───────────────────────────────────────────────────────────── */
 

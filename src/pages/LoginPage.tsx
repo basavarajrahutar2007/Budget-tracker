@@ -10,10 +10,9 @@ import {
   Loader2,
   Lock,
   Mail,
-  Sparkles,
   User,
 } from 'lucide-react';
-import { APP_CONFIG, DEMO_CREDENTIALS } from '../config/app';
+import { APP_CONFIG } from '../config/app';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { AppError, type AppErrorCode } from '../lib/data/errors';
@@ -61,7 +60,6 @@ export function LoginPage() {
   const [errorCode, setErrorCode] = useState<AppErrorCode | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
-  const [demoLoading, setDemoLoading] = useState(false);
   const [resending, setResending] = useState(false);
   // Synchronous lock so double-clicks can't fire two auth requests.
   const actionLockRef = useRef(false);
@@ -71,8 +69,8 @@ export function LoginPage() {
   const [verifyMessage, setVerifyMessage] = useState('');
   const [resetSent, setResetSent] = useState(false);
 
-  const isMock = backendMode === 'mock';
-  const busy = submitting || demoLoading;
+  const isLocal = backendMode === 'mock';
+  const busy = submitting;
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
@@ -198,24 +196,6 @@ export function LoginPage() {
     }
   };
 
-  const handleDemo = async () => {
-    if (actionLockRef.current) return;
-    actionLockRef.current = true;
-    setDemoLoading(true);
-    setError(null);
-    setErrorCode(null);
-    try {
-      const user = await signIn(DEMO_CREDENTIALS.email, DEMO_CREDENTIALS.password);
-      toast(`Welcome to the demo, ${firstName(user.fullName)}!`, 'success');
-      navigate('/dashboard', { replace: true });
-    } catch (err) {
-      setError(errorMessage(err, 'We couldn’t open the demo right now. Please try again.'));
-    } finally {
-      actionLockRef.current = false;
-      setDemoLoading(false);
-    }
-  };
-
   const handleModeSwitch = () => {
     switchMode(mode === 'signin' ? 'signup' : 'signin');
   };
@@ -306,10 +286,10 @@ export function LoginPage() {
         </div>
 
         <div className="auth-panel__top">
-          {isMock ? (
+          {isLocal ? (
             <span className="mode-pill">
               <span className="mode-pill__dot" aria-hidden="true" />
-              Demo mode · saved in this browser
+              Local · saved in this browser
             </span>
           ) : (
             <span className="mode-pill mode-pill--live">
@@ -398,10 +378,10 @@ export function LoginPage() {
                 If an account exists for <strong>{email.trim().toLowerCase()}</strong>, a
                 secure password reset link is on its way. It expires shortly, so use it soon.
               </p>
-              {isMock && (
+              {isLocal && (
                 <p className="auth-verify__note">
-                  Demo mode doesn’t send real emails. Sign in with the demo account or create
-                  a local account instead.
+                  This on-device setup doesn’t send emails or recover passwords. Sign in with
+                  your existing password, or create a new local account.
                 </p>
               )}
               <div className="auth-verify__actions">
@@ -489,7 +469,7 @@ export function LoginPage() {
                             setFieldErrors((current) => ({ ...current, fullName: undefined }));
                           }
                         }}
-                        placeholder="Aarav Sharma"
+                        placeholder="Your full name"
                         autoComplete="name"
                         maxLength={80}
                         aria-invalid={Boolean(fieldErrors.fullName)}
@@ -622,38 +602,6 @@ export function LoginPage() {
                   By creating an account you agree to keep your money yours. We’ll send a
                   one-time verification link to confirm your email.
                 </p>
-              )}
-
-              {mode === 'signin' && isMock && (
-                <div className="demo-callout">
-                  <div className="demo-callout__head">
-                    <span className="demo-callout__icon" aria-hidden="true">
-                      <Sparkles size={17} strokeWidth={2.1} />
-                    </span>
-                    <div>
-                      <strong>Just want a look?</strong>
-                      <p>Open the seeded demo dashboard in one click.</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-demo btn-block"
-                    onClick={handleDemo}
-                    disabled={busy}
-                  >
-                    {demoLoading ? (
-                      <Loader2 size={17} className="spin" aria-hidden="true" />
-                    ) : (
-                      <Sparkles size={16} strokeWidth={2.1} aria-hidden="true" />
-                    )}
-                    {demoLoading ? 'Opening demo…' : 'Explore the demo dashboard'}
-                    {!demoLoading && <ArrowRight size={16} aria-hidden="true" />}
-                  </button>
-                  <p className="demo-callout__hint">
-                    Demo login: <code>{DEMO_CREDENTIALS.email}</code> ·{' '}
-                    <code>{DEMO_CREDENTIALS.password}</code>
-                  </p>
-                </div>
               )}
 
               <p className="auth-switch">

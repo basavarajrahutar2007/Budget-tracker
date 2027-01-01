@@ -153,7 +153,7 @@ export function firstName(name: string): string {
   return trimmed.split(/\s+/)[0];
 }
 
-/** Privacy-friendly email: "aarav@gmail.com" → "a***@gmail.com". */
+/** Privacy-friendly email: "user@example.com" → "u***@example.com". */
 export function maskEmail(email: string): string {
   const trimmed = email.trim();
   const atIndex = trimmed.indexOf('@');
