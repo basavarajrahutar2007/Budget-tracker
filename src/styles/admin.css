@@ -505,6 +505,49 @@
   margin-top: 4px;
 }
 
+.admin-login__divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 400px;
+  margin-top: 12px;
+  color: var(--ink-4);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.admin-login__divider::before,
+.admin-login__divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.admin-owner-form {
+  width: 100%;
+  max-width: 400px;
+  margin-top: 0;
+  gap: 13px;
+  text-align: left;
+}
+
+.admin-owner-form .form-alert {
+  margin-bottom: 0;
+  text-align: left;
+}
+
+.admin-owner-form .field {
+  align-items: stretch;
+}
+
+.admin-owner-form .btn[type='submit'] {
+  margin-top: 4px;
+}
+
 /* ── Admin responsive ────────────────────────────────────── */
 
 @media (max-width: 1040px) {

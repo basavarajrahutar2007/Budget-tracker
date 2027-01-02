@@ -23,7 +23,7 @@ More screenshots (login and mobile dashboard) are in [`docs/screenshots`](docs/s
 - **Recent transactions ledger.** Search by title or category, a filter panel (All / Income / Expenses + category chips), active-filter badge, empty states, confirm-before-delete.
 - **Multi-currency display.** INR by default plus USD, EUR, GBP, AED, SGD, AUD, CAD and JPY. Each transaction stores its own currency; totals convert using the static rates in `src/config/app.ts`. The preferred display currency is saved on the user's profile.
 - **Money pulse.** Savings rate, top category and biggest expense for the current month.
-- **Owner-only usage admin at `/admin`.** Visible only to the app creator you allow-list in Supabase (`app_admins`), or to the local account matching `VITE_ADMIN_EMAIL` in local mode. Shows who visited, visit count, time spent, last active and device — and **never** any financial data or passwords. Everyone else (signed out or signed in) sees a lock screen, and the database itself refuses the data. Auto-refreshes every 30 seconds.
+- **Owner-only usage admin at `/admin`.** Visible only to the app creator you allow-list in Supabase (`app_admins`), or to the local account matching `VITE_ADMIN_EMAIL` in local mode. Shows who visited, visit count, time spent, last active and device — and **never** any financial data or passwords. Everyone else (signed out or signed in) sees a lock screen with an owner sign-in form, and the database itself refuses the data. Auto-refreshes every 30 seconds.
 - **Two backends, one contract.** Every screen talks to the `BudgetBackend` interface; switching local → Supabase is a two-variable change (`.env.local`). See [Local mode vs Supabase mode](#local-mode-vs-supabase-mode).
 
 ---
@@ -242,8 +242,8 @@ No Vercel? `npm run build` produces a static `dist/` that can be hosted on Netli
 
 `/admin` is **not public**. It is visible only to the app creator (the account listed in `app_admins` in Supabase mode, or the local account whose email equals `VITE_ADMIN_EMAIL` in local mode).
 
-- **Signed out** → a lock card with a "Sign in as owner" button (it returns to `/admin` after sign-in).
-- **Signed in as a regular member** → a lock card that names the current account and offers "Open dashboard" or "Switch account". No usage data is requested.
+- **Signed out** → a lock card with an **Owner sign in** form (owner email + password, plus a Forgot password link). Signing in with the owner account unlocks the portal right there; no redirect to `/login` is needed.
+- **Signed in as a regular member** → the same lock card names the current account and offers "Back to dashboard" or "Sign out", followed by the same owner sign-in form. Trying a non-owner account in that form is rejected and immediately signed out, and no usage data is ever requested.
 - **Owner** → the full usage overview. The portal links (top-bar shield on the dashboard, footer "Usage admin", and admin pages) only render for owners.
 
 **What it shows (owner only)**
