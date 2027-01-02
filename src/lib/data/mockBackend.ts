@@ -1,4 +1,9 @@
-import { APP_CONFIG, CURRENCIES, isValidCategoryForType } from '../../config/app';
+import {
+  APP_CONFIG,
+  CURRENCIES,
+  LOCAL_ADMIN_EMAIL,
+  isValidCategoryForType,
+} from '../../config/app';
 import type {
   AdminUsageOverview,
   AdminVisitor,
@@ -12,7 +17,7 @@ import type {
   TransactionInput,
 } from '../../types';
 import { describeDevice } from '../device';
-import { maskEmail, parseISODate, toISODate } from '../format';
+import { parseISODate, toISODate } from '../format';
 import { AppError } from './errors';
 
 /* ─────────────────────────────────────────────────────────────
@@ -269,8 +274,17 @@ async function loadDb(): Promise<MockDb> {
 
 const authListeners = new Set<(user: AuthUser | null) => void>();
 
+function isLocalAdminEmail(email: string | null | undefined): boolean {
+  return Boolean(LOCAL_ADMIN_EMAIL) && (email ?? '').trim().toLowerCase() === LOCAL_ADMIN_EMAIL;
+}
+
 function toAuthUser(user: MockUser): AuthUser {
-  return { id: user.id, email: user.email, fullName: user.fullName };
+  return {
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    isAdmin: isLocalAdminEmail(user.email),
+  };
 }
 
 function notifyAuthListeners(user: AuthUser | null): void {
@@ -590,6 +604,11 @@ export const mockBackend: BudgetBackend = {
 
     async adminOverview(): Promise<AdminUsageOverview> {
       const db = await loadDb();
+      const sessionUser = db.users.find((candidate) => candidate.id === readSessionUserId());
+      if (!sessionUser || !isLocalAdminEmail(sessionUser.email)) {
+        throw new AppError('forbidden', 'Only the app owner can view usage analytics.');
+      }
+
       const now = new Date();
       const nowMs = now.getTime();
       const todayKey = now.toDateString();
@@ -604,7 +623,7 @@ export const mockBackend: BudgetBackend = {
           return {
             visitorId: record.visitorId,
             displayName,
-            maskedEmail: record.email ? maskEmail(record.email) : null,
+            email: isRegistered ? record.email : null,
             isRegistered,
             sessionCount: record.sessionIds.length,
             totalSeconds: record.totalSeconds,

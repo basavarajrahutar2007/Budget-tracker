@@ -2,7 +2,9 @@
 -- Paisa — initial schema, Row Level Security and privacy-first usage RPCs
 -- ═══════════════════════════════════════════════════════════════════════════
 -- Run this once in the Supabase SQL Editor (or `supabase db push`).
--- It is written to be safely re-runnable.
+-- It is written to be safely re-runnable. If you ran an older version of this
+-- file, run this one again: it replaces the old public admin RPC and revokes
+-- anonymous access to it.
 --
 -- Security model in one paragraph:
 --   • profiles + transactions are private. RLS only lets an authenticated
@@ -11,9 +13,11 @@
 --     seconds, path, user agent). It is never linked to amounts, titles,
 --     categories or notes. Clients can't read or write it directly; two
 --     SECURITY DEFINER functions are the only doors in and out.
---   • get_admin_usage_overview() powers the public /admin portal. It returns
---     masked emails (a***@domain) and usage totals — never raw emails and
---     never anything from the transactions table.
+--   • app_admins is the owner allow-list for /admin. It is invisible to every
+--     API client and can only be edited from the SQL Editor / service role.
+--     get_admin_usage_overview() refuses anyone whose auth.uid() is not in it.
+--     It returns visit metadata and member name/email — never anything from
+--     the transactions table.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- ── 1. profiles ────────────────────────────────────────────────────────────
@@ -170,7 +174,30 @@ create trigger on_auth_user_created
 revoke all on function public.set_updated_at() from public, anon, authenticated;
 revoke all on function public.handle_new_user() from public, anon, authenticated;
 
--- ── 4. usage_sessions (metadata only — never financial data) ───────────────
+-- ── 4. app_admins (owner allow-list for /admin) ────────────────────────────
+-- The app owner adds their own auth user id here from the SQL Editor:
+--
+--   insert into public.app_admins (user_id)
+--   select id from auth.users where email = 'you@example.com'
+--   on conflict (user_id) do nothing;
+--
+-- There are no policies and no grants: the anon/authenticated API roles can
+-- never read or change this table, so nobody can promote themselves.
+
+create table if not exists public.app_admins (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+comment on table public.app_admins is
+  'Owner allow-list for /admin. Managed only from the SQL Editor / service role.';
+
+alter table public.app_admins enable row level security;
+
+-- No policies on purpose: anon + authenticated get zero direct access.
+revoke all on table public.app_admins from anon, authenticated;
+
+-- ── 5. usage_sessions (metadata only — never financial data) ───────────────
 
 create table if not exists public.usage_sessions (
   id uuid primary key,
@@ -186,7 +213,7 @@ create table if not exists public.usage_sessions (
 );
 
 comment on table public.usage_sessions is
-  'Privacy-first visit metadata for the public /admin portal. No financial data, no raw emails.';
+  'Privacy-first visit metadata for the owner-only /admin portal. No financial data.';
 
 create index if not exists usage_sessions_visitor_idx
   on public.usage_sessions (visitor_id);
@@ -200,7 +227,7 @@ alter table public.usage_sessions enable row level security;
 -- No policies on purpose: anon + authenticated get zero direct access.
 revoke all on table public.usage_sessions from anon, authenticated;
 
--- ── 5. record_usage_heartbeat ──────────────────────────────────────────────
+-- ── 6. record_usage_heartbeat ──────────────────────────────────────────────
 -- Called by the app every ~15s while a tab is visible. The client cannot
 -- choose which row to touch: a session id can only be updated by the same
 -- visitor id that created it. Seconds are clamped per call (0–120).
@@ -259,22 +286,49 @@ revoke all on function public.record_usage_heartbeat(uuid, text, integer, text, 
 grant execute on function public.record_usage_heartbeat(uuid, text, integer, text, text)
   to anon, authenticated;
 
--- ── 6. get_admin_usage_overview ────────────────────────────────────────────
--- Powers the intentionally login-free /admin portal. Returns ONLY:
---   visitor id, display name (registered users), masked email, membership,
---   visit count, time spent, first/last seen timestamps, user-agent string.
--- Emails are masked inside the database — raw addresses never leave Postgres.
---
--- 🔒 Want the admin portal to require a login instead? See README
---    ("Locking down /admin"): revoke execute from anon (and authenticated).
+-- ── 7. is_current_user_admin ───────────────────────────────────────────────
+-- Tiny boolean helper so the frontend knows whether to show the owner admin
+-- link. It only reveals the caller's own status; it never exposes the list.
 
-create or replace function public.get_admin_usage_overview()
-returns json
+create or replace function public.is_current_user_admin()
+returns boolean
 language sql
 stable
 security definer
 set search_path = public
 as $$
+  select exists (
+    select 1 from public.app_admins a where a.user_id = auth.uid()
+  );
+$$;
+
+revoke all on function public.is_current_user_admin() from public, anon, authenticated;
+grant execute on function public.is_current_user_admin() to authenticated;
+
+-- ── 8. get_admin_usage_overview (owner only) ───────────────────────────────
+-- Powers /admin. Refuses anyone whose auth.uid() is not in app_admins, and is
+-- not executable by `anon` at all. Returns ONLY:
+--   visitor id, display name + email (registered members), membership,
+--   visit count, time spent, first/last seen timestamps, user-agent string.
+-- It never reads public.transactions or any financial data.
+
+create or replace function public.get_admin_usage_overview()
+returns json
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_result json;
+begin
+  if auth.uid() is null
+     or not exists (
+       select 1 from public.app_admins a where a.user_id = auth.uid()
+     ) then
+    raise exception 'Admin access required' using errcode = '42501';
+  end if;
+
   with aggregated as (
     select
       s.visitor_id,
@@ -295,10 +349,7 @@ as $$
       a.user_id,
       (a.user_id is not null) as is_registered,
       nullif(btrim(coalesce(p.full_name, '')), '') as display_name,
-      case
-        when u.email is null or position('@' in u.email) = 0 then null
-        else left(u.email, 1) || '***@' || split_part(u.email, '@', 2)
-      end as masked_email,
+      u.email::text as email,
       a.session_count,
       a.total_seconds,
       a.first_seen_at,
@@ -334,7 +385,7 @@ as $$
           json_build_object(
             'visitor_id', e.visitor_id,
             'display_name', e.display_name,
-            'masked_email', e.masked_email,
+            'email', e.email,
             'is_registered', e.is_registered,
             'session_count', e.session_count,
             'total_seconds', e.total_seconds,
@@ -349,22 +400,32 @@ as $$
       '[]'::json
     )
   )
+  into v_result
   from totals t;
+
+  return v_result;
+end;
 $$;
 
 revoke all on function public.get_admin_usage_overview() from public, anon, authenticated;
-grant execute on function public.get_admin_usage_overview() to anon, authenticated;
+grant execute on function public.get_admin_usage_overview() to authenticated;
 
--- ── 7. Ask PostgREST to pick up the new functions immediately ──────────────
+-- ── 9. Ask PostgREST to pick up the new functions immediately ──────────────
 
 notify pgrst, 'reload schema';
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- Done. Next steps (see README for screenshots-level detail):
---   Authentication → Providers → Email: enable it, turn "Confirm email" ON.
---   Authentication → URL Configuration: set Site URL and add redirect URLs
---     https://<your-domain>/auth/callback
---     https://<your-domain>/reset-password
---     http://localhost:5173/auth/callback
---     http://localhost:5173/reset-password
+-- Done. Next steps (full detail in README):
+--   1. Authentication → Sign In / Providers → Email: enable it and turn
+--      "Confirm email" ON.
+--   2. Authentication → URL Configuration: set the Site URL and add
+--        https://<your-domain>/auth/callback
+--        https://<your-domain>/reset-password
+--        http://localhost:5173/auth/callback
+--        http://localhost:5173/reset-password
+--   3. In the deployed app, sign up with the account that should own /admin,
+--      verify the email, then run this once in the SQL Editor:
+--        insert into public.app_admins (user_id)
+--        select id from auth.users where email = 'you@example.com'
+--        on conflict (user_id) do nothing;
 -- ═══════════════════════════════════════════════════════════════════════════

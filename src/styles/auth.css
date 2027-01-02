@@ -272,9 +272,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   width: 100%;
   max-width: 440px;
+}
+
+.auth-panel__tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 
 .auth-card {
@@ -347,7 +355,7 @@
   font-weight: 800;
   color: var(--green-600);
   text-decoration: underline;
-  text-decoration-color: rgba(28, 101, 81, 0.3);
+  text-decoration-color: var(--link-underline);
   text-underline-offset: 3px;
   transition: color 0.2s, text-decoration-color 0.2s;
 }
@@ -404,13 +412,13 @@
   border-radius: 19px;
   margin-bottom: 14px;
   background: var(--amber-50);
-  border: 1px solid #f3dfc0;
+  border: 1px solid var(--amber-border);
   color: var(--amber-600);
 }
 
 .auth-verify__icon--green {
   background: var(--green-50);
-  border-color: #c5e5d5;
+  border-color: var(--green-border);
   color: var(--green-600);
 }
 
@@ -495,7 +503,9 @@
   width: 100%;
   max-width: 1080px;
   display: flex;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .callback-card {
@@ -533,19 +543,19 @@
 
 .callback-card__icon--working {
   background: var(--green-50);
-  border-color: #c5e5d5;
+  border-color: var(--green-border);
   color: var(--green-600);
 }
 
 .callback-card__icon--success {
   background: var(--green-50);
-  border-color: #c5e5d5;
+  border-color: var(--green-border);
   color: var(--green-600);
 }
 
 .callback-card__icon--error {
   background: var(--red-50);
-  border-color: #f3cfc8;
+  border-color: var(--red-border);
   color: var(--red-600);
 }
 
@@ -665,7 +675,7 @@
   width: 130px;
   height: 4px;
   border-radius: 999px;
-  background: #e4dfd3;
+  background: var(--loader-bar);
   overflow: hidden;
 }
 
@@ -693,10 +703,6 @@
     display: flex;
   }
 
-  .auth-panel__admin {
-    display: none;
-  }
-
   .auth-panel {
     justify-content: flex-start;
     padding-top: clamp(18px, 4vw, 34px);
@@ -722,10 +728,6 @@
   .auth-switch {
     margin-top: 16px;
     padding-top: 14px;
-  }
-
-  .auth-mobile-top .text-link {
-    font-size: 0.78rem;
   }
 
   .callback-card__head {

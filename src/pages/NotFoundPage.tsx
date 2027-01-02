@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { Brand } from '../components/Brand';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { APP_CONFIG } from '../config/app';
 import { useAuth } from '../context/AuthContext';
 
@@ -13,6 +14,7 @@ export function NotFoundPage() {
       <div className="callback-page__rings" aria-hidden="true" />
       <header className="callback-page__top">
         <Brand to="/login" />
+        <ThemeToggle />
       </header>
       <main className="callback-card card">
         <p className="not-found__code">404</p>

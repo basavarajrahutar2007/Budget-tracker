@@ -268,7 +268,10 @@ export function TransactionList({
                       <li key={transaction.id} className="txn-row">
                         <span
                           className="category-badge"
-                          style={{ backgroundColor: meta.tint, color: meta.color }}
+                          style={{
+                            backgroundColor: `var(--cat-${transaction.category}-tint)`,
+                            color: `var(--cat-${transaction.category}-ink)`,
+                          }}
                           aria-hidden="true"
                         >
                           <CategoryGlyph category={transaction.category} />

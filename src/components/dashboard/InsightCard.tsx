@@ -99,7 +99,10 @@ export function InsightCard({ insights, currency }: InsightCardProps) {
               <div className="insight-fact">
                 <span
                   className="category-badge"
-                  style={{ backgroundColor: topMeta.tint, color: topMeta.color }}
+                  style={{
+                    backgroundColor: `var(--cat-${topCategory.category}-tint)`,
+                    color: `var(--cat-${topCategory.category}-ink)`,
+                  }}
                   aria-hidden="true"
                 >
                   <CategoryGlyph category={topCategory.category} size={16} />

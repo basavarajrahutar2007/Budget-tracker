@@ -10,6 +10,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { Brand } from '../components/Brand';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../lib/format';
 
@@ -111,6 +112,7 @@ export function ResetPasswordPage() {
       <div className="callback-page__rings" aria-hidden="true" />
       <header className="callback-page__top">
         <Brand to="/login" />
+        <ThemeToggle />
       </header>
 
       <main className="callback-card callback-card--wide card" aria-live="polite">

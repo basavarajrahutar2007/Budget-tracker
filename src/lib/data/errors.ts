@@ -7,6 +7,7 @@ export type AppErrorCode =
   | 'network'
   | 'invalid_input'
   | 'not_found'
+  | 'forbidden'
   | 'unknown';
 
 /** Error with a stable code the UI can branch on (e.g. resend verification). */

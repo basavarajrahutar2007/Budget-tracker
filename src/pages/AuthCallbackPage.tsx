@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, CheckCircle2, Loader2 } from 'lucide-react';
 import { Brand } from '../components/Brand';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { APP_CONFIG } from '../config/app';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../lib/format';
@@ -61,6 +62,7 @@ export function AuthCallbackPage() {
       <div className="callback-page__rings" aria-hidden="true" />
       <header className="callback-page__top">
         <Brand to="/login" />
+        <ThemeToggle />
       </header>
 
       <main className="callback-card card" aria-live="polite">

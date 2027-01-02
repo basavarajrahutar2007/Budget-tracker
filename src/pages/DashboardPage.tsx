@@ -159,9 +159,11 @@ export function DashboardPage() {
               <LockKeyhole size={13} strokeWidth={2.1} aria-hidden="true" />
               Your data stays yours
             </span>
-            <Link to="/admin" target="_blank" rel="noreferrer">
-              Usage admin <ArrowUpRight size={13} aria-hidden="true" />
-            </Link>
+            {user?.isAdmin && (
+              <Link to="/admin" target="_blank" rel="noreferrer">
+                Usage admin <ArrowUpRight size={13} aria-hidden="true" />
+              </Link>
+            )}
           </div>
         </footer>
       </main>

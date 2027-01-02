@@ -1,9 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
-  ArrowUpRight,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -18,6 +17,7 @@ import { useToast } from '../context/ToastContext';
 import { AppError, type AppErrorCode } from '../lib/data/errors';
 import { errorMessage, firstName } from '../lib/format';
 import { Brand } from '../components/Brand';
+import { ThemeToggle } from '../components/ThemeToggle';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'verify';
 
@@ -71,6 +71,13 @@ export function LoginPage() {
 
   const isLocal = backendMode === 'mock';
   const busy = submitting;
+
+  // Only relative in-app paths are honoured (no open redirects).
+  const requestedNext = searchParams.get('next');
+  const redirectTarget =
+    requestedNext && requestedNext.startsWith('/') && !requestedNext.startsWith('//')
+      ? requestedNext
+      : '/dashboard';
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
@@ -150,7 +157,7 @@ export function LoginPage() {
       if (mode === 'signin') {
         const user = await signIn(cleanEmail, password);
         toast(`Welcome back, ${firstName(user.fullName)}!`, 'success');
-        navigate('/dashboard', { replace: true });
+        navigate(redirectTarget, { replace: true });
         return;
       }
 
@@ -169,7 +176,7 @@ export function LoginPage() {
         }
         if (result.user) {
           toast(`Welcome to ${APP_CONFIG.name}, ${firstName(result.user.fullName)}!`, 'success');
-          navigate('/dashboard', { replace: true });
+          navigate(redirectTarget, { replace: true });
           return;
         }
         setVerifyEmail(cleanEmail);
@@ -280,9 +287,6 @@ export function LoginPage() {
       <main className="auth-panel">
         <div className="auth-mobile-top">
           <Brand />
-          <Link to="/admin" className="text-link" target="_blank" rel="noreferrer">
-            Usage admin <ArrowUpRight size={14} aria-hidden="true" />
-          </Link>
         </div>
 
         <div className="auth-panel__top">
@@ -297,9 +301,9 @@ export function LoginPage() {
               Secure · powered by Supabase
             </span>
           )}
-          <Link to="/admin" className="text-link auth-panel__admin" target="_blank" rel="noreferrer">
-            Usage admin <ArrowUpRight size={14} aria-hidden="true" />
-          </Link>
+          <div className="auth-panel__tools">
+            <ThemeToggle />
+          </div>
         </div>
 
         <div className="auth-card">
@@ -637,10 +641,7 @@ export function LoginPage() {
         </div>
 
         <p className="auth-panel__foot">
-          <Link to="/admin" target="_blank" rel="noreferrer">
-            Admin portal
-          </Link>
-          <span aria-hidden="true">·</span>
+          <Lock size={13} strokeWidth={2.1} aria-hidden="true" />
           <span>{APP_CONFIG.name} keeps your transactions private</span>
         </p>
       </main>

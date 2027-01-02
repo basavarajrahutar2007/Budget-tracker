@@ -50,6 +50,8 @@ export interface AuthUser {
   id: string;
   email: string;
   fullName: string;
+  /** True only for the app owner (app_admins in Supabase, VITE_ADMIN_EMAIL locally). */
+  isAdmin: boolean;
 }
 
 export interface SignUpResult {
@@ -73,7 +75,8 @@ export interface HeartbeatPayload {
 export interface AdminVisitor {
   visitorId: string;
   displayName: string | null;
-  maskedEmail: string | null;
+  /** Only populated for signed-in members. Visible to the app owner only. */
+  email: string | null;
   isRegistered: boolean;
   sessionCount: number;
   totalSeconds: number;

@@ -17,6 +17,15 @@ export const APP_CONFIG = {
   defaultCurrency: 'INR' as CurrencyCode,
 } as const;
 
+/**
+ * Local-mode only: the email of the local account allowed to open /admin.
+ * In Supabase mode the owner allow-list lives in the `app_admins` table and
+ * this value is never used for access decisions.
+ */
+export const LOCAL_ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL ?? '')
+  .trim()
+  .toLowerCase();
+
 /* ─────────────────────────────────────────────────────────────
    Currencies
    `inrPerUnit` = how many INR one unit of the currency is worth.
@@ -121,7 +130,6 @@ export interface CategoryMeta {
   id: CategoryId;
   label: string;
   color: string;
-  tint: string;
   types: TransactionType[];
 }
 
@@ -130,42 +138,36 @@ export const CATEGORIES: CategoryMeta[] = [
     id: 'food',
     label: 'Food',
     color: '#E39A3B',
-    tint: '#FBF1E1',
     types: ['expense'],
   },
   {
     id: 'travel',
     label: 'Travel',
     color: '#2C8D80',
-    tint: '#E4F2EF',
     types: ['expense'],
   },
   {
     id: 'bills',
     label: 'Bills',
     color: '#5C7FD9',
-    tint: '#EAF0FC',
     types: ['expense'],
   },
   {
     id: 'shopping',
     label: 'Shopping',
     color: '#DC6F8E',
-    tint: '#FBEBF0',
     types: ['expense'],
   },
   {
     id: 'salary',
     label: 'Salary',
     color: '#238A66',
-    tint: '#E4F3EC',
     types: ['income'],
   },
   {
     id: 'other',
     label: 'Other',
     color: '#8B78D4',
-    tint: '#EFECF9',
     types: ['income', 'expense'],
   },
 ];
@@ -177,8 +179,6 @@ export const CATEGORY_MAP: Record<CategoryId, CategoryMeta> = CATEGORIES.reduce(
   },
   {} as Record<CategoryId, CategoryMeta>,
 );
-
-export const CATEGORY_IDS = CATEGORIES.map((category) => category.id);
 
 export function categoriesForType(type: TransactionType): CategoryMeta[] {
   return CATEGORIES.filter((category) => category.types.includes(type));

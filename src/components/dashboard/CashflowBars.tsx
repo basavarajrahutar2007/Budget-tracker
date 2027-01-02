@@ -9,9 +9,26 @@ import {
 } from 'recharts';
 import { BarChart3 } from 'lucide-react';
 import { EXPENSE_COLOR, INCOME_COLOR } from '../../config/app';
+import { useTheme } from '../../context/ThemeContext';
 import type { CashflowPoint } from '../../lib/analytics';
 import { formatCompactCurrency, formatCurrency } from '../../lib/format';
 import type { CurrencyCode } from '../../types';
+
+/** Recharts draws on SVG, so its axis/grid colors can't use CSS variables directly. */
+const CHART_PALETTE = {
+  light: {
+    grid: '#ECE7DB',
+    tick: '#7B827B',
+    tickMuted: '#8B918A',
+    cursor: 'rgba(18, 63, 51, 0.045)',
+  },
+  dark: {
+    grid: 'rgba(255, 255, 255, 0.08)',
+    tick: '#A7B8AE',
+    tickMuted: '#8FA399',
+    cursor: 'rgba(255, 255, 255, 0.055)',
+  },
+} as const;
 
 interface CashflowBarsProps {
   data: CashflowPoint[];
@@ -63,6 +80,8 @@ function CashflowTooltip({ active, label, payload, currency }: CashflowTooltipPr
 }
 
 export function CashflowBars({ data, currency }: CashflowBarsProps) {
+  const { theme } = useTheme();
+  const palette = CHART_PALETTE[theme];
   const hasData = data.some((point) => point.income > 0 || point.expense > 0);
 
   return (
@@ -102,23 +121,23 @@ export function CashflowBars({ data, currency }: CashflowBarsProps) {
               barGap={5}
               barCategoryGap="28%"
             >
-              <CartesianGrid vertical={false} stroke="#ECE7DB" strokeDasharray="4 6" />
+              <CartesianGrid vertical={false} stroke={palette.grid} strokeDasharray="4 6" />
               <XAxis
                 dataKey="label"
                 tickLine={false}
                 axisLine={false}
-                tick={{ fill: '#7B827B', fontSize: 12, fontWeight: 500 }}
+                tick={{ fill: palette.tick, fontSize: 12, fontWeight: 500 }}
                 dy={10}
               />
               <YAxis
                 tickLine={false}
                 axisLine={false}
                 width={58}
-                tick={{ fill: '#8B918A', fontSize: 11.5 }}
+                tick={{ fill: palette.tickMuted, fontSize: 11.5 }}
                 tickFormatter={(value) => formatCompactCurrency(Number(value), currency)}
               />
               <Tooltip
-                cursor={{ fill: 'rgba(18, 63, 51, 0.045)', radius: 10 }}
+                cursor={{ fill: palette.cursor, radius: 10 }}
                 content={(props) => (
                   <CashflowTooltip
                     active={props.active}

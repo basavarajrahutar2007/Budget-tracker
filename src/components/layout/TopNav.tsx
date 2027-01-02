@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Check, ChevronDown, Loader2, LogOut, Plus } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Check, ChevronDown, Loader2, LogOut, Plus, ShieldCheck } from 'lucide-react';
 import { CURRENCIES, CURRENCY_OPTIONS } from '../../config/app';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { errorMessage, initials } from '../../lib/format';
 import type { CurrencyCode } from '../../types';
 import { Brand } from '../Brand';
+import { ThemeToggle } from '../ThemeToggle';
 
 interface TopNavProps {
   displayCurrency: CurrencyCode;
@@ -144,6 +145,19 @@ export function TopNav({ displayCurrency, onCurrencyChange, onAddTransaction }: 
 
         <div className="topnav__actions">
           <CurrencyMenu value={displayCurrency} onChange={onCurrencyChange} />
+
+          <ThemeToggle />
+
+          {user.isAdmin && (
+            <Link
+              to="/admin"
+              className="icon-btn admin-link"
+              aria-label="Usage admin (owner only)"
+              title="Usage admin (owner only)"
+            >
+              <ShieldCheck size={18} strokeWidth={2.1} aria-hidden="true" />
+            </Link>
+          )}
 
           <button
             type="button"

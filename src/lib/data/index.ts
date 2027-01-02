@@ -12,10 +12,9 @@ import { createSupabaseBackend } from './supabaseBackend';
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
 
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
-
-export const backend: BudgetBackend = isSupabaseConfigured
-  ? createSupabaseBackend(supabaseUrl, supabaseAnonKey)
-  : mockBackend;
+export const backend: BudgetBackend =
+  supabaseUrl && supabaseAnonKey
+    ? createSupabaseBackend(supabaseUrl, supabaseAnonKey)
+    : mockBackend;
 
 export const backendMode = backend.mode;

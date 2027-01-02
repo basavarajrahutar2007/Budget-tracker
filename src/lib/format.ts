@@ -92,13 +92,7 @@ export function parseISODate(value: string): Date {
   return new Date(year, month - 1, day);
 }
 
-export function addDays(date: Date, days: number): Date {
-  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  next.setDate(next.getDate() + days);
-  return next;
-}
-
-export function startOfDay(date: Date): Date {
+function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
@@ -153,15 +147,7 @@ export function firstName(name: string): string {
   return trimmed.split(/\s+/)[0];
 }
 
-/** Privacy-friendly email: "user@example.com" → "u***@example.com". */
-export function maskEmail(email: string): string {
-  const trimmed = email.trim();
-  const atIndex = trimmed.indexOf('@');
-  if (atIndex <= 0) return '•••';
-  return `${trimmed[0]}***${trimmed.slice(atIndex)}`;
-}
-
-/** "42s", "14m", "2h 05m" — wait, compact: "2h 5m", "3d 4h". */
+/** "42s", "14m", "2h 5m", "3d 4h". */
 export function formatDuration(totalSeconds: number): string {
   const seconds = Math.max(0, Math.round(Number.isFinite(totalSeconds) ? totalSeconds : 0));
   if (seconds < 60) return `${seconds}s`;

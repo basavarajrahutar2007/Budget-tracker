@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Activity,
   ArrowLeft,
   Clock3,
   Info,
+  Loader2,
+  LockKeyhole,
   Monitor,
   RefreshCw,
   Search,
@@ -15,7 +17,10 @@ import {
   X,
 } from 'lucide-react';
 import { Brand } from '../components/Brand';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { APP_CONFIG } from '../config/app';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { backend, backendMode } from '../lib/data';
 import { isMobileDeviceLabel } from '../lib/device';
 import {
@@ -45,7 +50,7 @@ function visitorName(visitor: AdminVisitor): string {
 }
 
 function visitorSecondary(visitor: AdminVisitor): string {
-  if (visitor.isRegistered) return visitor.maskedEmail ?? 'Signed-in member';
+  if (visitor.isRegistered) return visitor.email ?? 'Signed-in member';
   return 'Browsed without an account';
 }
 
@@ -71,48 +76,150 @@ function formatFullTimestamp(isoTimestamp: string): string {
   return date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+interface AdminLockedProps {
+  signedInEmail: string | null;
+  switching: boolean;
+  onSwitchAccount: () => void;
+}
+
+/** Shown to everyone who is not the signed-in app owner. Never loads any data. */
+function AdminLocked({ signedInEmail, switching, onSwitchAccount }: AdminLockedProps) {
+  return (
+    <section className="load-error card admin-locked" role="status">
+      <span className="icon-tile icon-tile--amber" aria-hidden="true">
+        <LockKeyhole size={22} strokeWidth={2} />
+      </span>
+      <p className="eyebrow">Owner-only area</p>
+      <h1>Usage admin is private.</h1>
+      <p>
+        Only the {APP_CONFIG.name} owner can see who visited and how long they stayed.
+        Everyone else sees this lock screen.
+      </p>
+
+      {signedInEmail ? (
+        <>
+          <p className="admin-locked__note">
+            You’re signed in as <strong>{signedInEmail}</strong>, which isn’t the owner
+            account.
+          </p>
+          <div className="admin-locked__actions">
+            <Link to="/dashboard" className="btn btn-primary">
+              <ArrowLeft size={16} strokeWidth={2.2} aria-hidden="true" />
+              Open dashboard
+            </Link>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={onSwitchAccount}
+              disabled={switching}
+            >
+              {switching ? (
+                <Loader2 size={16} className="spin" aria-hidden="true" />
+              ) : (
+                <UserRound size={16} strokeWidth={2.1} aria-hidden="true" />
+              )}
+              {switching ? 'Signing out…' : 'Switch account'}
+            </button>
+          </div>
+          <p className="load-error__hint">
+            Owner? Sign in with the owner account. If you just updated Supabase, make sure
+            the latest SQL migration has been run and your account has been added to{' '}
+            <code>app_admins</code>.
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="admin-locked__actions">
+            <Link to="/login?next=%2Fadmin" className="btn btn-primary">
+              <LockKeyhole size={16} strokeWidth={2.2} aria-hidden="true" />
+              Sign in as owner
+            </Link>
+          </div>
+          <p className="load-error__hint">
+            Use the owner account and you’ll land right back here after signing in.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function AdminPage() {
+  const { user, loading: authLoading, signOut } = useAuth();
+  const { toast } = useToast();
+  const navigate = useNavigate();
+  const isOwner = Boolean(user?.isAdmin);
+
   const [overview, setOverview] = useState<AdminUsageOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<VisitorFilter>('all');
+  const [switching, setSwitching] = useState(false);
 
   const requestIdRef = useRef(0);
 
-  const loadOverview = useCallback(async (kind: 'initial' | 'manual' | 'auto') => {
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
+  const loadOverview = useCallback(
+    async (kind: 'initial' | 'manual' | 'auto') => {
+      if (!isOwner) return;
+      const requestId = requestIdRef.current + 1;
+      requestIdRef.current = requestId;
 
-    if (kind === 'initial') setLoading(true);
-    if (kind === 'manual') setRefreshing(true);
+      if (kind === 'initial') setLoading(true);
+      if (kind === 'manual') setRefreshing(true);
 
-    try {
-      const data = await backend.usage.adminOverview();
-      if (requestId !== requestIdRef.current) return;
-      setOverview(data);
-      setError(null);
-    } catch (err) {
-      if (requestId !== requestIdRef.current) return;
-      setError(
-        errorMessage(err, 'We couldn’t load usage analytics. Please try again in a moment.'),
-      );
-    } finally {
-      if (requestId === requestIdRef.current) {
-        setLoading(false);
-        setRefreshing(false);
+      try {
+        const data = await backend.usage.adminOverview();
+        if (requestId !== requestIdRef.current) return;
+        setOverview(data);
+        setError(null);
+      } catch (err) {
+        if (requestId !== requestIdRef.current) return;
+        setError(
+          errorMessage(err, 'We couldn’t load usage analytics. Please try again in a moment.'),
+        );
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
-    }
-  }, []);
+    },
+    [isOwner],
+  );
 
   useEffect(() => {
+    if (authLoading) return undefined;
+
+    // Not the owner: drop anything previously loaded and never call the RPC.
+    if (!isOwner) {
+      requestIdRef.current += 1;
+      setOverview(null);
+      setError(null);
+      setLoading(false);
+      setRefreshing(false);
+      return undefined;
+    }
+
     void loadOverview('initial');
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void loadOverview('auto');
     }, 30_000);
     return () => window.clearInterval(timer);
-  }, [loadOverview]);
+  }, [authLoading, isOwner, loadOverview]);
+
+  const handleSwitchAccount = async () => {
+    if (switching) return;
+    setSwitching(true);
+    try {
+      await signOut();
+      navigate('/login?next=%2Fadmin', { replace: true });
+    } catch (err) {
+      toast(errorMessage(err, 'We couldn’t sign you out. Please try again.'), 'error');
+      setSwitching(false);
+    }
+  };
 
   const visitors = overview?.visitors ?? [];
 
@@ -147,6 +254,7 @@ export function AdminPage() {
   const totals = overview?.totals;
   const isInitialLoading = loading && !overview;
   const hasFilters = query.trim().length > 0 || filter !== 'all';
+  const backTo = user ? '/dashboard' : '/login';
 
   const clearFilters = () => {
     setQuery('');
@@ -192,13 +300,14 @@ export function AdminPage() {
     <div className="admin-shell">
       <header className="admin-topbar">
         <div className="container admin-topbar__inner">
-          <Brand to="/login" />
+          <Brand to={backTo} />
           <div className="admin-topbar__right">
             <span className="soft-badge soft-badge--desktop">
               <ShieldCheck size={13} strokeWidth={2.2} aria-hidden="true" />
-              Privacy-first admin
+              Owner-only admin
             </span>
-            <Link to="/login" className="btn btn-outline btn-sm">
+            <ThemeToggle />
+            <Link to={backTo} className="btn btn-outline btn-sm">
               <ArrowLeft size={15} strokeWidth={2.2} aria-hidden="true" />
               Open app
             </Link>
@@ -207,322 +316,376 @@ export function AdminPage() {
       </header>
 
       <main className="admin-main container">
-        <section className="admin-hero">
-          <div className="admin-hero__copy">
-            <p className="eyebrow">Usage admin · no login needed</p>
-            <h1>
-              Who’s using <span>{APP_CONFIG.name}</span>?
-            </h1>
-            <p className="admin-hero__sub">
-              A simple pulse on visits and time spent. You’ll see who stopped by and how
-              long they stayed — never what they earn, spend, or save.
-            </p>
-          </div>
-
-          <div className="admin-live" aria-live="polite">
-            <span className="admin-live__now">
-              <span className="live-dot" aria-hidden="true" />
-              {totals
-                ? `${totals.activeNow} active now`
-                : isInitialLoading
-                  ? 'Checking who’s online…'
-                  : 'Live pulse unavailable'}
+        {authLoading ? (
+          <section className="load-error card admin-locked" aria-busy="true">
+            <span className="icon-tile icon-tile--soft" aria-hidden="true">
+              <Loader2 size={22} className="spin" />
             </span>
-            <span className="admin-live__updated">
-              {overview
-                ? `Updated ${formatClockTime(overview.generatedAt)} · auto-refreshes every 30s`
-                : 'Refreshes automatically every 30s'}
-            </span>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => void loadOverview('manual')}
-              disabled={refreshing || loading}
-            >
-              <RefreshCw
-                size={15}
-                strokeWidth={2.2}
-                className={refreshing ? 'spin' : undefined}
-                aria-hidden="true"
-              />
-              {refreshing ? 'Refreshing…' : 'Refresh'}
-            </button>
-          </div>
-        </section>
-
-        {backendMode === 'mock' && (
-          <div className="admin-banner" role="note">
-            <Info size={17} strokeWidth={2.1} aria-hidden="true" />
-            <p>
-              <strong>On this device.</strong> These stats come only from visits recorded in
-              this browser. Connect Supabase to see live usage from every visitor.
-            </p>
-          </div>
-        )}
-
-        {error && overview && (
-          <div className="admin-error-banner" role="status">
-            <Info size={16} aria-hidden="true" />
-            <span>Couldn’t refresh just now — showing the last snapshot.</span>
-          </div>
-        )}
-
-        {isInitialLoading && (
-          <>
-            <div className="admin-stats" aria-hidden="true">
-              {[0, 1, 2, 3].map((item) => (
-                <div className="admin-stat card" key={item}>
-                  <div className="skeleton skeleton--line skeleton--sm" />
-                  <div className="skeleton skeleton--line skeleton--lg" />
-                  <div className="skeleton skeleton--line skeleton--xs" />
-                </div>
-              ))}
-            </div>
-            <div className="card usage-card" aria-hidden="true">
-              <div className="skeleton skeleton--line skeleton--md" />
-              <div className="skeleton skeleton--line skeleton--row" />
-              <div className="skeleton skeleton--line skeleton--row" />
-              <div className="skeleton skeleton--line skeleton--row" />
-              <div className="skeleton skeleton--line skeleton--row" />
-            </div>
-            <span className="sr-only" role="status">
-              Loading usage analytics…
-            </span>
-          </>
-        )}
-
-        {!isInitialLoading && !overview && error && (
-          <section className="load-error card" role="alert">
-            <span className="icon-tile icon-tile--red" aria-hidden="true">
-              <Info size={22} strokeWidth={2} />
-            </span>
-            <h2>Usage analytics aren’t available right now.</h2>
-            <p>{error}</p>
-            <p className="load-error__hint">
-              If you just connected Supabase, make sure the SQL migration from{' '}
-              <code>supabase/migrations</code> has been run in the SQL editor.
-            </p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => void loadOverview('initial')}
-            >
-              <RefreshCw size={16} strokeWidth={2.2} aria-hidden="true" />
-              Try again
-            </button>
+            <h1>Checking access…</h1>
+            <p role="status">Making sure this is the owner account.</p>
           </section>
-        )}
-
-        {overview && totals && (
+        ) : !isOwner ? (
+          <AdminLocked
+            signedInEmail={user?.email ?? null}
+            switching={switching}
+            onSwitchAccount={() => void handleSwitchAccount()}
+          />
+        ) : (
           <>
-            <section className="admin-stats" aria-label="Usage summary">
-              {statCards.map((card, index) => {
-                const Icon = card.icon;
-                return (
-                  <article
-                    className="admin-stat card reveal"
-                    key={card.label}
-                    style={{ animationDelay: `${index * 60}ms` }}
-                  >
-                    <div className="admin-stat__top">
-                      <span className="admin-stat__label">{card.label}</span>
-                      <span className={`icon-tile icon-tile--${card.tone}`} aria-hidden="true">
-                        <Icon size={18} strokeWidth={2.1} />
-                      </span>
-                    </div>
-                    <p className="admin-stat__value">{card.value}</p>
-                    <p className="admin-stat__note">{card.note}</p>
-                  </article>
-                );
-              })}
-            </section>
-
-            <section className="card usage-card reveal reveal-delay-1" aria-labelledby="usage-title">
-              <div className="usage-card__head">
-                <div>
-                  <p className="eyebrow">Visitors</p>
-                  <h2 id="usage-title">Everyone who stopped by</h2>
-                  <p className="card-sub">Latest activity first. Identity is masked on purpose.</p>
-                </div>
-                <span className="count-pill">
-                  {filteredVisitors.length} of {visitors.length}
-                </span>
+            <section className="admin-hero">
+              <div className="admin-hero__copy">
+                <p className="eyebrow">Owner-only usage admin</p>
+                <h1>
+                  Who’s using <span>{APP_CONFIG.name}</span>?
+                </h1>
+                <p className="admin-hero__sub">
+                  A private pulse on visits and time spent — just for you, the app owner.
+                  See who stopped by and how long they stayed; never what they earn, spend,
+                  or save.
+                </p>
               </div>
 
-              <div className="admin-tools">
-                <div className="search-field">
-                  <Search size={17} strokeWidth={2} aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search name, email, device…"
-                    aria-label="Search visitors"
+              <div className="admin-live" aria-live="polite">
+                <span className="admin-live__now">
+                  <span className="live-dot" aria-hidden="true" />
+                  {totals
+                    ? `${totals.activeNow} active now`
+                    : isInitialLoading
+                      ? 'Checking who’s online…'
+                      : 'Live pulse unavailable'}
+                </span>
+                <span className="admin-live__updated">
+                  {overview
+                    ? `Updated ${formatClockTime(overview.generatedAt)} · auto-refreshes every 30s`
+                    : 'Refreshes automatically every 30s'}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => void loadOverview('manual')}
+                  disabled={refreshing || loading}
+                >
+                  <RefreshCw
+                    size={15}
+                    strokeWidth={2.2}
+                    className={refreshing ? 'spin' : undefined}
+                    aria-hidden="true"
                   />
-                  {query && (
-                    <button
-                      type="button"
-                      className="search-field__clear"
-                      onClick={() => setQuery('')}
-                      aria-label="Clear visitor search"
-                    >
-                      <X size={15} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                <div className="segmented" role="group" aria-label="Filter visitors by type">
-                  {FILTER_LABELS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      className={`segmented__btn${filter === option.value ? ' is-active' : ''}`}
-                      aria-pressed={filter === option.value}
-                      onClick={() => setFilter(option.value)}
-                    >
-                      {option.label} <span className="segmented__count">{counts[option.value]}</span>
-                    </button>
+                  {refreshing ? 'Refreshing…' : 'Refresh'}
+                </button>
+              </div>
+            </section>
+
+            {backendMode === 'mock' && (
+              <div className="admin-banner" role="note">
+                <Info size={17} strokeWidth={2.1} aria-hidden="true" />
+                <p>
+                  <strong>On this device.</strong> These stats come only from visits
+                  recorded in this browser. Connect Supabase to see live usage from every
+                  visitor.
+                </p>
+              </div>
+            )}
+
+            {error && overview && (
+              <div className="admin-error-banner" role="status">
+                <Info size={16} aria-hidden="true" />
+                <span>Couldn’t refresh just now — showing the last snapshot.</span>
+              </div>
+            )}
+
+            {isInitialLoading && (
+              <>
+                <div className="admin-stats" aria-hidden="true">
+                  {[0, 1, 2, 3].map((item) => (
+                    <div className="admin-stat card" key={item}>
+                      <div className="skeleton skeleton--line skeleton--sm" />
+                      <div className="skeleton skeleton--line skeleton--lg" />
+                      <div className="skeleton skeleton--line skeleton--xs" />
+                    </div>
                   ))}
                 </div>
-              </div>
-
-              {visitors.length === 0 ? (
-                <div className="txn-empty">
-                  <span className="icon-tile icon-tile--soft" aria-hidden="true">
-                    <Users size={22} strokeWidth={2} />
-                  </span>
-                  <h3>No visits recorded yet</h3>
-                  <p>Open the app in a tab, spend a few seconds there, then refresh this page.</p>
+                <div className="card usage-card" aria-hidden="true">
+                  <div className="skeleton skeleton--line skeleton--md" />
+                  <div className="skeleton skeleton--line skeleton--row" />
+                  <div className="skeleton skeleton--line skeleton--row" />
+                  <div className="skeleton skeleton--line skeleton--row" />
+                  <div className="skeleton skeleton--line skeleton--row" />
                 </div>
-              ) : filteredVisitors.length === 0 ? (
-                <div className="txn-empty txn-empty--small">
-                  <span className="icon-tile icon-tile--soft" aria-hidden="true">
-                    <Search size={20} strokeWidth={2} />
-                  </span>
-                  <h3>No visitors match that</h3>
-                  <p>Try a shorter search or switch the filter back to everyone.</p>
-                  <button type="button" className="btn btn-outline btn-sm" onClick={clearFilters}>
-                    Clear search &amp; filters
-                  </button>
-                </div>
-              ) : (
-                <div className="usage-table-wrap">
-                  <table className="usage-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Visitor</th>
-                        <th scope="col">Type</th>
-                        <th scope="col">Visits</th>
-                        <th scope="col">Time spent</th>
-                        <th scope="col">Last active</th>
-                        <th scope="col">Device</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredVisitors.map((visitor) => {
-                        const name = visitorName(visitor);
-                        const DeviceIcon = isMobileDeviceLabel(visitor.device)
-                          ? Smartphone
-                          : Monitor;
-                        const avgPerVisit = Math.round(
-                          visitor.totalSeconds / Math.max(1, visitor.sessionCount),
-                        );
+                <span className="sr-only" role="status">
+                  Loading usage analytics…
+                </span>
+              </>
+            )}
 
-                        return (
-                          <tr key={visitor.visitorId}>
-                            <td data-label="Visitor">
-                              <div className="visitor-cell">
-                                <span
-                                  className={`admin-avatar${visitor.isRegistered ? '' : ' admin-avatar--guest'}`}
-                                  aria-hidden="true"
-                                >
-                                  {visitor.isRegistered ? (
-                                    initials(name)
-                                  ) : (
-                                    <UserRound size={17} strokeWidth={2} />
-                                  )}
-                                </span>
-                                <div className="visitor-cell__text">
-                                  <strong>{name}</strong>
-                                  <span>{visitorSecondary(visitor)}</span>
-                                </div>
-                              </div>
-                            </td>
-                            <td data-label="Type">
-                              <span
-                                className={`admin-badge${visitor.isRegistered ? ' admin-badge--member' : ' admin-badge--guest'}`}
-                              >
-                                {visitor.isRegistered ? 'Member' : 'Guest'}
-                              </span>
-                            </td>
-                            <td data-label="Visits">
-                              <span className="admin-cell-strong">{visitor.sessionCount}</span>
-                            </td>
-                            <td data-label="Time spent">
-                              <span className="admin-cell-strong">
-                                {formatDuration(visitor.totalSeconds)}
-                              </span>
-                              <span className="admin-cell-sub">
-                                ~{formatDuration(avgPerVisit)} per visit
-                              </span>
-                            </td>
-                            <td data-label="Last active">
-                              <span
-                                className="admin-cell-strong"
-                                title={formatFullTimestamp(visitor.lastSeenAt)}
-                              >
-                                {formatRelativeTime(visitor.lastSeenAt, nowMs)}
-                              </span>
-                              <span className="admin-cell-sub">
-                                First seen {formatShortDate(visitor.firstSeenAt)}
-                              </span>
-                            </td>
-                            <td data-label="Device">
-                              <span className="device-cell">
-                                <DeviceIcon size={15} strokeWidth={2} aria-hidden="true" />
-                                {visitor.device}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {hasFilters && visitors.length > 0 && (
-                <p className="usage-card__foot">
-                  Showing {filteredVisitors.length} of {visitors.length} visitors.{' '}
-                  <button type="button" className="auth-inline-link" onClick={clearFilters}>
-                    Clear search &amp; filters
-                  </button>
+            {!isInitialLoading && !overview && error && (
+              <section className="load-error card" role="alert">
+                <span className="icon-tile icon-tile--red" aria-hidden="true">
+                  <Info size={22} strokeWidth={2} />
+                </span>
+                <h2>Usage analytics aren’t available right now.</h2>
+                <p>{error}</p>
+                <p className="load-error__hint">
+                  If you just connected Supabase, make sure the SQL migration from{' '}
+                  <code>supabase/migrations</code> has been run in the SQL editor and your
+                  account is listed in <code>app_admins</code>.
                 </p>
-              )}
-            </section>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void loadOverview('initial')}
+                >
+                  <RefreshCw size={16} strokeWidth={2.2} aria-hidden="true" />
+                  Try again
+                </button>
+              </section>
+            )}
+
+            {overview && totals && (
+              <>
+                <section className="admin-stats" aria-label="Usage summary">
+                  {statCards.map((card, index) => {
+                    const Icon = card.icon;
+                    return (
+                      <article
+                        className="admin-stat card reveal"
+                        key={card.label}
+                        style={{ animationDelay: `${index * 60}ms` }}
+                      >
+                        <div className="admin-stat__top">
+                          <span className="admin-stat__label">{card.label}</span>
+                          <span
+                            className={`icon-tile icon-tile--${card.tone}`}
+                            aria-hidden="true"
+                          >
+                            <Icon size={18} strokeWidth={2.1} />
+                          </span>
+                        </div>
+                        <p className="admin-stat__value">{card.value}</p>
+                        <p className="admin-stat__note">{card.note}</p>
+                      </article>
+                    );
+                  })}
+                </section>
+
+                <section
+                  className="card usage-card reveal reveal-delay-1"
+                  aria-labelledby="usage-title"
+                >
+                  <div className="usage-card__head">
+                    <div>
+                      <p className="eyebrow">Visitors</p>
+                      <h2 id="usage-title">Everyone who stopped by</h2>
+                      <p className="card-sub">
+                        Latest activity first. This list is visible only to you as the owner.
+                      </p>
+                    </div>
+                    <span className="count-pill">
+                      {filteredVisitors.length} of {visitors.length}
+                    </span>
+                  </div>
+
+                  <div className="admin-tools">
+                    <div className="search-field">
+                      <Search size={17} strokeWidth={2} aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder="Search name, email, device…"
+                        aria-label="Search visitors"
+                      />
+                      {query && (
+                        <button
+                          type="button"
+                          className="search-field__clear"
+                          onClick={() => setQuery('')}
+                          aria-label="Clear visitor search"
+                        >
+                          <X size={15} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    <div
+                      className="segmented"
+                      role="group"
+                      aria-label="Filter visitors by type"
+                    >
+                      {FILTER_LABELS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className={`segmented__btn${filter === option.value ? ' is-active' : ''}`}
+                          aria-pressed={filter === option.value}
+                          onClick={() => setFilter(option.value)}
+                        >
+                          {option.label}{' '}
+                          <span className="segmented__count">{counts[option.value]}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {visitors.length === 0 ? (
+                    <div className="txn-empty">
+                      <span className="icon-tile icon-tile--soft" aria-hidden="true">
+                        <Users size={22} strokeWidth={2} />
+                      </span>
+                      <h3>No visits recorded yet</h3>
+                      <p>
+                        Open the app in a tab, spend a few seconds there, then refresh this
+                        page.
+                      </p>
+                    </div>
+                  ) : filteredVisitors.length === 0 ? (
+                    <div className="txn-empty txn-empty--small">
+                      <span className="icon-tile icon-tile--soft" aria-hidden="true">
+                        <Search size={20} strokeWidth={2} />
+                      </span>
+                      <h3>No visitors match that</h3>
+                      <p>Try a shorter search or switch the filter back to everyone.</p>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={clearFilters}
+                      >
+                        Clear search &amp; filters
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="usage-table-wrap">
+                      <table className="usage-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Visitor</th>
+                            <th scope="col">Type</th>
+                            <th scope="col">Visits</th>
+                            <th scope="col">Time spent</th>
+                            <th scope="col">Last active</th>
+                            <th scope="col">Device</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredVisitors.map((visitor) => {
+                            const name = visitorName(visitor);
+                            const DeviceIcon = isMobileDeviceLabel(visitor.device)
+                              ? Smartphone
+                              : Monitor;
+                            const avgPerVisit = Math.round(
+                              visitor.totalSeconds / Math.max(1, visitor.sessionCount),
+                            );
+
+                            return (
+                              <tr key={visitor.visitorId}>
+                                <td data-label="Visitor">
+                                  <div className="visitor-cell">
+                                    <span
+                                      className={`admin-avatar${visitor.isRegistered ? '' : ' admin-avatar--guest'}`}
+                                      aria-hidden="true"
+                                    >
+                                      {visitor.isRegistered ? (
+                                        initials(name)
+                                      ) : (
+                                        <UserRound size={17} strokeWidth={2} />
+                                      )}
+                                    </span>
+                                    <div className="visitor-cell__text">
+                                      <strong>{name}</strong>
+                                      <span>{visitorSecondary(visitor)}</span>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td data-label="Type">
+                                  <span
+                                    className={`admin-badge${visitor.isRegistered ? ' admin-badge--member' : ' admin-badge--guest'}`}
+                                  >
+                                    {visitor.isRegistered ? 'Member' : 'Guest'}
+                                  </span>
+                                </td>
+                                <td data-label="Visits">
+                                  <span className="admin-cell-strong">
+                                    {visitor.sessionCount}
+                                  </span>
+                                </td>
+                                <td data-label="Time spent">
+                                  <span className="admin-cell-strong">
+                                    {formatDuration(visitor.totalSeconds)}
+                                  </span>
+                                  <span className="admin-cell-sub">
+                                    ~{formatDuration(avgPerVisit)} per visit
+                                  </span>
+                                </td>
+                                <td data-label="Last active">
+                                  <span
+                                    className="admin-cell-strong"
+                                    title={formatFullTimestamp(visitor.lastSeenAt)}
+                                  >
+                                    {formatRelativeTime(visitor.lastSeenAt, nowMs)}
+                                  </span>
+                                  <span className="admin-cell-sub">
+                                    First seen {formatShortDate(visitor.firstSeenAt)}
+                                  </span>
+                                </td>
+                                <td data-label="Device">
+                                  <span className="device-cell">
+                                    <DeviceIcon
+                                      size={15}
+                                      strokeWidth={2}
+                                      aria-hidden="true"
+                                    />
+                                    {visitor.device}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {hasFilters && visitors.length > 0 && (
+                    <p className="usage-card__foot">
+                      Showing {filteredVisitors.length} of {visitors.length} visitors.{' '}
+                      <button
+                        type="button"
+                        className="auth-inline-link"
+                        onClick={clearFilters}
+                      >
+                        Clear search &amp; filters
+                      </button>
+                    </p>
+                  )}
+                </section>
+              </>
+            )}
           </>
         )}
 
-        <section className="privacy-note" aria-label="What this admin portal does and does not show">
+        <section
+          className="privacy-note"
+          aria-label="What this admin portal does and does not show"
+        >
           <span className="privacy-note__icon" aria-hidden="true">
             <ShieldCheck size={20} strokeWidth={2} />
           </span>
           <div>
             <strong>What you see here</strong>
             <p>
-              Visit count, time spent, last active, device type, and a masked identity.
+              Visit count, time spent, last active, device type, and the member’s name and
+              email — visible to the app owner only.
               <strong> What never appears here:</strong> transactions, amounts, categories,
-              notes, passwords, or full email addresses. This portal never queries the
-              transactions table.
+              notes, or passwords. This portal never queries the transactions table.
             </p>
           </div>
         </section>
 
         <footer className="site-footer">
           <p>
-            © {new Date().getFullYear()} {APP_CONFIG.name} · Usage admin
+            © {new Date().getFullYear()} {APP_CONFIG.name} · Owner-only usage admin
           </p>
           <div className="site-footer__links">
-            <Link to="/login">
+            <Link to={backTo}>
               <ArrowLeft size={13} strokeWidth={2.2} aria-hidden="true" />
               Back to {APP_CONFIG.name}
             </Link>

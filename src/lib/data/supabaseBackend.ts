@@ -42,7 +42,7 @@ interface TransactionRow {
 interface RawAdminVisitor {
   visitor_id?: string;
   display_name?: string | null;
-  masked_email?: string | null;
+  email?: string | null;
   is_registered?: boolean;
   session_count?: number;
   total_seconds?: number;
@@ -80,6 +80,7 @@ function toAuthUser(user: User): AuthUser {
     id: user.id,
     email: user.email ?? '',
     fullName: metaName || fallbackName,
+    isAdmin: false,
   };
 }
 
@@ -146,6 +147,21 @@ export function createSupabaseBackend(url: string, anonKey: string): BudgetBacke
     },
   });
 
+  /**
+   * Adds the owner flag from the `app_admins` allow-list. The RPC answers only
+   * for the caller (auth.uid()); if the SQL migration has not been applied yet
+   * the call fails safely and the user is treated as a regular member.
+   */
+  async function hydrateUser(user: User): Promise<AuthUser> {
+    const base = toAuthUser(user);
+    try {
+      const { data, error } = await supabase.rpc('is_current_user_admin');
+      return { ...base, isAdmin: !error && data === true };
+    } catch {
+      return { ...base, isAdmin: false };
+    }
+  }
+
   return {
     mode: 'supabase',
 
@@ -153,14 +169,31 @@ export function createSupabaseBackend(url: string, anonKey: string): BudgetBacke
       async getSession() {
         const { data, error } = await supabase.auth.getSession();
         if (error || !data.session?.user) return null;
-        return toAuthUser(data.session.user);
+        return hydrateUser(data.session.user);
       },
 
       onAuthStateChange(callback) {
+        let active = true;
         const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-          callback(session?.user ? toAuthUser(session.user) : null);
+          if (!session?.user) {
+            if (active) callback(null);
+            return;
+          }
+          const user = session.user;
+          // Defer the RPC: supabase-js holds an internal auth lock while this
+          // callback runs, so calling another Supabase method synchronously
+          // here can deadlock.
+          window.setTimeout(() => {
+            if (!active) return;
+            void hydrateUser(user).then((nextUser) => {
+              if (active) callback(nextUser);
+            });
+          }, 0);
         });
-        return () => data.subscription.unsubscribe();
+        return () => {
+          active = false;
+          data.subscription.unsubscribe();
+        };
       },
 
       async signIn(email, password) {
@@ -183,7 +216,7 @@ export function createSupabaseBackend(url: string, anonKey: string): BudgetBacke
             'Please verify your email first. We can send you a fresh link.',
           );
         }
-        return toAuthUser(data.user);
+        return hydrateUser(data.user);
       },
 
       async signUp(fullName, email, password) {
@@ -233,7 +266,7 @@ export function createSupabaseBackend(url: string, anonKey: string): BudgetBacke
         }
 
         if (data.session && data.user?.email_confirmed_at) {
-          return { needsVerification: false, user: toAuthUser(data.user) };
+          return { needsVerification: false, user: await hydrateUser(data.user) };
         }
 
         return {
@@ -298,10 +331,10 @@ export function createSupabaseBackend(url: string, anonKey: string): BudgetBacke
             // The code may already have been consumed (e.g. effects re-running in
             // development). If a session now exists, treat the redirect as done.
             const { data: existing } = await supabase.auth.getSession();
-            if (existing.session?.user) return toAuthUser(existing.session.user);
+            if (existing.session?.user) return hydrateUser(existing.session.user);
             throw mapAuthError(error);
           }
-          return data.user ? toAuthUser(data.user) : null;
+          return data.user ? hydrateUser(data.user) : null;
         }
 
         const accessToken = hashParams.get('access_token');
@@ -312,11 +345,11 @@ export function createSupabaseBackend(url: string, anonKey: string): BudgetBacke
             refresh_token: refreshToken,
           });
           if (error) throw mapAuthError(error);
-          return data.user ? toAuthUser(data.user) : null;
+          return data.user ? hydrateUser(data.user) : null;
         }
 
         const { data } = await supabase.auth.getSession();
-        return data.session?.user ? toAuthUser(data.session.user) : null;
+        return data.session?.user ? hydrateUser(data.session.user) : null;
       },
 
       async updatePassword(password) {
@@ -445,7 +478,30 @@ export function createSupabaseBackend(url: string, anonKey: string): BudgetBacke
       async adminOverview(): Promise<AdminUsageOverview> {
         const { data, error } = await supabase.rpc('get_admin_usage_overview');
         if (error) {
+          const code = error.code ?? '';
+          const message = (error.message ?? '').toLowerCase();
           console.error('[paisa] Admin overview RPC failed:', error.message);
+
+          if (
+            code === '42501' ||
+            message.includes('admin access required') ||
+            message.includes('permission denied')
+          ) {
+            throw new AppError('forbidden', 'Only the app owner can view usage analytics.');
+          }
+          if (
+            code === 'PGRST202' ||
+            code === '42883' ||
+            code === '42P01' ||
+            code === 'PGRST205' ||
+            message.includes('could not find the function') ||
+            message.includes('does not exist')
+          ) {
+            throw new AppError(
+              'unknown',
+              'Usage analytics aren’t set up yet. Run the updated Supabase SQL migration, then try again.',
+            );
+          }
           throw new AppError(
             'unknown',
             'We couldn’t load usage analytics. Please try again in a moment.',
@@ -456,7 +512,7 @@ export function createSupabaseBackend(url: string, anonKey: string): BudgetBacke
         const visitors: AdminVisitor[] = (raw.visitors ?? []).map((entry) => ({
           visitorId: entry.visitor_id ?? '',
           displayName: entry.display_name ?? null,
-          maskedEmail: entry.masked_email ?? null,
+          email: entry.email ?? null,
           isRegistered: Boolean(entry.is_registered),
           sessionCount: Number(entry.session_count ?? 0),
           totalSeconds: Number(entry.total_seconds ?? 0),
