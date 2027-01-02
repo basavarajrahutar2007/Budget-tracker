@@ -548,6 +548,94 @@
   margin-top: 4px;
 }
 
+/* ── Lock-screen diagnostics ─────────────────────────────── */
+
+.admin-diagnose {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  max-width: 400px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-tint);
+  text-align: left;
+}
+
+.admin-locked .admin-diagnose__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: none;
+  margin: 0;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.admin-locked .admin-diagnose__title svg {
+  flex: none;
+  color: var(--amber-500);
+}
+
+.admin-locked .admin-diagnose__text {
+  max-width: none;
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+
+.admin-locked .admin-diagnose__text strong {
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.admin-diagnose__text code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 5px;
+  overflow-wrap: anywhere;
+}
+
+.admin-diagnose__sql {
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+  text-align: left;
+  user-select: all;
+}
+
+.admin-diagnose__sql code {
+  font: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+.admin-diagnose__copy {
+  margin-top: 2px;
+}
+
 /* ── Admin responsive ────────────────────────────────────── */
 
 @media (max-width: 1040px) {

@@ -156,9 +156,15 @@ export function createSupabaseBackend(url: string, anonKey: string): BudgetBacke
     const base = toAuthUser(user);
     try {
       const { data, error } = await supabase.rpc('is_current_user_admin');
-      return { ...base, isAdmin: !error && data === true };
-    } catch {
-      return { ...base, isAdmin: false };
+      if (error) {
+        console.warn('[paisa] Owner check failed:', error.message);
+        return { ...base, isAdmin: false, adminCheckError: error.message };
+      }
+      return { ...base, isAdmin: data === true, adminCheckError: null };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unexpected error';
+      console.warn('[paisa] Owner check failed:', message);
+      return { ...base, isAdmin: false, adminCheckError: message };
     }
   }
 

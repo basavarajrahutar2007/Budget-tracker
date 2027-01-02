@@ -245,6 +245,7 @@ No Vercel? `npm run build` produces a static `dist/` that can be hosted on Netli
 - **Signed out** → a lock card with an **Owner sign in** form (owner email + password, plus a Forgot password link). Signing in with the owner account unlocks the portal right there; no redirect to `/login` is needed.
 - **Signed in as a regular member** → the same lock card names the current account and offers "Back to dashboard" or "Sign out", followed by the same owner sign-in form. Trying a non-owner account in that form is rejected and immediately signed out, and no usage data is ever requested.
 - **Owner** → the full usage overview. The portal links (top-bar shield on the dashboard, footer "Usage admin", and admin pages) only render for owners.
+- **Self-explanatory lock screen** → the card shows whether the build is connected to Supabase or running in Local mode. In Supabase mode, if a signed-in account isn't in `app_admins`, it shows the exact `insert into public.app_admins …` SQL for that email with a **Copy SQL** button. If the owner-check RPC itself fails (migration not applied), it shows the error and tells you to run the SQL file.
 
 **What it shows (owner only)**
 
@@ -407,7 +408,8 @@ No Edge Functions, custom servers, storage buckets or Realtime channels are used
 | --- | --- | --- |
 | Login page says "Local · saved in this browser" | `VITE_SUPABASE_*` env vars are not set | Create `.env.local` from `.env.example`, add both keys, restart the dev server (and redeploy on Vercel) |
 | "The database isn't ready yet…" or `/admin` shows the error state after connecting Supabase | SQL migration hasn't been run, or PostgREST hasn't reloaded | Run `supabase/migrations/20270101000000_init.sql` in the SQL Editor (it ends with `notify pgrst, 'reload schema'`) |
-| `/admin` shows the lock screen for your own account | The signed-in account is not in `app_admins` (or the old SQL is still installed) | Re-run the SQL file, then run the `insert into public.app_admins …` statement from step 4 with your account's email |
+| `/admin` shows the lock screen for your own account | The signed-in account is not in `app_admins` (or the old SQL is still installed) | Read the note at the bottom of the lock card: in Supabase mode it shows the exact `insert into public.app_admins …` SQL (with a Copy SQL button) when your account isn't allow-listed, or the RPC error when the migration hasn't been applied. Re-run the SQL file if needed, then run the shown insert |
+| `/admin` card says "Local mode · not connected to Supabase" | The deployed build has no `VITE_SUPABASE_*` env vars, so it uses browser storage and cannot know about other visitors or use your Supabase account | Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Vercel, redeploy, then sign in with your Supabase owner account |
 | No verification email arrives | Default SMTP rate limit, or it landed in spam | Wait ~60s, use **Resend verification email**, check spam, configure custom SMTP for production |
 | Verification link redirects to the wrong place | The current origin isn't in Supabase's Redirect URLs | Add `<origin>/auth/callback` and `<origin>/reset-password` to Auth → URL Configuration |
 | Sign in says "Email not confirmed" | Account exists but the link wasn't clicked | Click the email link, or use **Resend verification email** on the login error |

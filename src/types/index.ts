@@ -52,6 +52,12 @@ export interface AuthUser {
   fullName: string;
   /** True only for the app owner (app_admins in Supabase, VITE_ADMIN_EMAIL locally). */
   isAdmin: boolean;
+  /**
+   * Supabase mode only: set when the `is_current_user_admin` check itself failed
+   * (for example the SQL migration has not been applied yet), so the UI can
+   * explain why owner access was denied.
+   */
+  adminCheckError?: string | null;
 }
 
 export interface SignUpResult {

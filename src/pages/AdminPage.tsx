@@ -11,8 +11,10 @@ import {
   Activity,
   AlertCircle,
   ArrowLeft,
+  Check,
   CheckCircle2,
   Clock3,
+  Copy,
   Eye,
   EyeOff,
   Info,
@@ -96,6 +98,7 @@ function formatFullTimestamp(isoTimestamp: string): string {
 
 interface AdminLockedProps {
   signedInEmail: string | null;
+  adminCheckError?: string | null;
 }
 
 /**
@@ -103,7 +106,7 @@ interface AdminLockedProps {
  * Includes its own owner sign-in form so the portal can be unlocked right here;
  * the database still refuses the overview RPC for anyone outside app_admins.
  */
-function AdminLocked({ signedInEmail }: AdminLockedProps) {
+function AdminLocked({ signedInEmail, adminCheckError = null }: AdminLockedProps) {
   const { signIn, signOut, resendVerification } = useAuth();
   const { toast } = useToast();
 
@@ -116,7 +119,27 @@ function AdminLocked({ signedInEmail }: AdminLockedProps) {
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
   const [resendNote, setResendNote] = useState<string | null>(null);
+  const [lastTriedEmail, setLastTriedEmail] = useState<string | null>(null);
+  const [copiedSql, setCopiedSql] = useState(false);
   const submittingRef = useRef(false);
+
+  const isSupabase = backendMode === 'supabase';
+  const guideEmail = signedInEmail ?? lastTriedEmail;
+  const safeGuideEmail = (guideEmail ?? '').replace(/'/g, "''");
+  const ownerSql = `insert into public.app_admins (user_id)
+select id from auth.users where email = '${safeGuideEmail}'
+on conflict (user_id) do nothing;`;
+
+  const copyOwnerSql = async () => {
+    try {
+      await navigator.clipboard.writeText(ownerSql);
+      setCopiedSql(true);
+      toast('SQL copied. Paste it into the Supabase SQL Editor and run it.', 'success');
+      window.setTimeout(() => setCopiedSql(false), 2500);
+    } catch {
+      toast('Couldn’t copy automatically — select the SQL and copy it manually.', 'error');
+    }
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -152,12 +175,16 @@ function AdminLocked({ signedInEmail }: AdminLockedProps) {
         } catch {
           // Best-effort — the lock screen stays up either way.
         }
+        setLastTriedEmail(cleanEmail);
         setPassword('');
         setFormError(
-          'That account isn’t the owner account. Sign in with the owner email and password.',
+          nextUser.adminCheckError
+            ? 'You signed in, but the owner check couldn’t run. Make sure the latest Supabase SQL migration has been applied, then try again.'
+            : 'That account isn’t the owner account. Sign in with the owner email and password.',
         );
         return;
       }
+      setLastTriedEmail(null);
       toast(`Welcome back, ${firstName(nextUser.fullName)}. Owner access granted.`, 'success');
       // AuthContext now holds the owner user, so AdminPage unlocks itself.
     } catch (err) {
@@ -346,19 +373,67 @@ function AdminLocked({ signedInEmail }: AdminLockedProps) {
         </button>
       </form>
 
-      <p className="load-error__hint admin-locked__hint">
-        {backendMode === 'mock' ? (
-          <>
-            Local mode: only the local account whose email matches{' '}
-            <code>VITE_ADMIN_EMAIL</code> can open this page.
-          </>
+      <div className="admin-diagnose">
+        <p className="admin-diagnose__title">
+          <Info size={15} strokeWidth={2.2} aria-hidden="true" />
+          {isSupabase
+            ? 'Connected to Supabase'
+            : 'Local mode · not connected to Supabase'}
+        </p>
+
+        {isSupabase ? (
+          adminCheckError ? (
+            <p className="admin-diagnose__text">
+              The owner check couldn’t run: <code>{adminCheckError}</code>. Open the Supabase
+              SQL Editor, run the full{' '}
+              <code>supabase/migrations/20270101000000_init.sql</code> file, then reload this
+              page.
+            </p>
+          ) : guideEmail ? (
+            <>
+              <p className="admin-diagnose__text">
+                <strong>{guideEmail}</strong> signed in, but this account isn’t in the{' '}
+                <code>app_admins</code> owner list yet. If you are the owner, run this once in
+                the Supabase SQL Editor, then sign in again:
+              </p>
+              <pre className="admin-diagnose__sql">
+                <code>{ownerSql}</code>
+              </pre>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm admin-diagnose__copy"
+                onClick={() => void copyOwnerSql()}
+              >
+                {copiedSql ? (
+                  <Check size={14} strokeWidth={2.4} aria-hidden="true" />
+                ) : (
+                  <Copy size={14} strokeWidth={2.2} aria-hidden="true" />
+                )}
+                {copiedSql ? 'Copied' : 'Copy SQL'}
+              </button>
+            </>
+          ) : (
+            <p className="admin-diagnose__text">
+              Visits are tracked in Supabase. Only accounts listed in the{' '}
+              <code>app_admins</code> table can open this portal.
+            </p>
+          )
         ) : (
           <>
-            Owner access is checked against the <code>app_admins</code> table in Supabase.
-            Not the owner? You’ll stay on this lock screen.
+            <p className="admin-diagnose__text">
+              This build is using browser storage, not Supabase. The admin portal can only see
+              visits recorded in this browser, and your Supabase owner account can’t unlock it.
+              To see everyone who logs in, add <code>VITE_SUPABASE_URL</code> and{' '}
+              <code>VITE_SUPABASE_ANON_KEY</code> in Vercel (or <code>.env.local</code>) and
+              redeploy.
+            </p>
+            <p className="admin-diagnose__text">
+              Testing locally without Supabase? Set <code>VITE_ADMIN_EMAIL</code> to a local
+              account’s email and restart the dev server.
+            </p>
           </>
         )}
-      </p>
+      </div>
     </section>
   );
 }
@@ -529,7 +604,10 @@ export function AdminPage() {
             <p role="status">Making sure this is the owner account.</p>
           </section>
         ) : !isOwner ? (
-          <AdminLocked signedInEmail={user?.email ?? null} />
+          <AdminLocked
+            signedInEmail={user?.email ?? null}
+            adminCheckError={user?.adminCheckError ?? null}
+          />
         ) : (
           <>
             <section className="admin-hero">
